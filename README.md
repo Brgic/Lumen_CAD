@@ -36,7 +36,8 @@
 
 | | |
 |---|---|
-| Mausrad, mittlere Taste | zoomen, verschieben |
+| Mausrad | zoomen |
+| rechte Taste halten | Plan verschieben (Touchpad: Leertaste und linke Taste) |
 | V E L Q W T M | Auswahl, Verteilen, Leitung, Raum, Wand, Text, Mass |
 | R, S | drehen, spiegeln |
 | Zahl und Enter | genaue Länge in Metern, beim Raum z. B. `4.2x3.5` |

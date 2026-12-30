@@ -209,8 +209,9 @@ impl App {
                 egui::Grid::new("tasten").num_columns(2).spacing([22.0, 5.0]).show(ui, |ui| {
                     for (k, t) in [
                         ("Mausrad", "Zoomen; der Punkt unter dem Zeiger bleibt stehen"),
-                        ("Mittlere Taste", "Verschieben; Doppelklick zeigt das ganze Blatt"),
-                        ("Rechte Taste, Esc", "Beenden, zurück zur Auswahl"),
+                        ("Rechte Taste halten", "Plan verschieben; geht auch mit der mittleren Taste"),
+                        ("Leertaste halten", "Plan mit der linken Taste verschieben (Touchpad)"),
+                        ("Rechtsklick, Esc", "Beenden, zurück zur Auswahl"),
                         ("V  E  L  Q  W  T  M", "Auswahl, Verteilen, Leitung, Raum, Wand, Text, Mass"),
                         ("R, S", "Drehen, spiegeln"),
                         ("Umschalt halten", "Frei setzen ohne Wand und Flucht; Gerade umkehren"),

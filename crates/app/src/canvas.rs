@@ -49,17 +49,17 @@ struct Array {
 impl Tool {
     pub fn hint(self) -> &'static str {
         match self {
-            Tool::Select => "Klicken wählt aus, Ziehen verschiebt. Umschalt nimmt dazu, R dreht, Entf löscht.",
+            Tool::Select => "Klicken wählt aus, Ziehen verschiebt. Umschalt nimmt dazu, R dreht, Entf löscht. Rechte Taste halten schiebt den Plan.",
             Tool::Symbol => "Klicken setzt das Symbol, an Wänden dreht es sich von selbst. R dreht, S spiegelt, Esc beendet.",
             Tool::Array => "Pfeiltasten ändern die Anzahl. Klicken setzt alle, R dreht, Strg+Z nimmt sie zurück.",
-            Tool::Wire => "Von Symbol zu Symbol klicken. Rechte Taste oder Esc beendet.",
-            Tool::Wall => "Ecken anklicken oder Länge in Metern tippen und Enter. Rechte Taste beendet, erster Punkt schliesst.",
+            Tool::Wire => "Von Symbol zu Symbol klicken. Rechtsklick oder Esc beendet.",
+            Tool::Wall => "Ecken anklicken oder Länge in Metern tippen und Enter. Rechtsklick beendet, erster Punkt schliesst.",
             Tool::Room => "Zwei Ecken anklicken oder Innenmass tippen, z. B. 4.2 x 3.5, und Enter.",
             Tool::Door => "Auf eine Wand klicken. Die Mausseite bestimmt den Aufschlag, S tauscht den Anschlag.",
             Tool::Window => "Auf eine Wand klicken.",
             Tool::Text => "Stelle anklicken, dann rechts den Text schreiben.",
             Tool::Dim => "Zwei Punkte anklicken, dann die Lage der Masslinie.",
-            Tool::Line => "Punkte anklicken. Rechte Taste beendet, erster Punkt schliesst.",
+            Tool::Line => "Punkte anklicken. Rechtsklick beendet, erster Punkt schliesst.",
             Tool::Circle => "Mitte und Rand anklicken.",
             Tool::Calibrate => "Zwei Punkte mit bekanntem Abstand anklicken.",
         }
@@ -652,7 +652,12 @@ impl App {
         let reach = 12.0 * dp / self.cam.k;
         let shift = ui.input(|i| i.modifiers.shift);
 
-        if resp.dragged_by(PointerButton::Middle) || (resp.dragged_by(PointerButton::Primary) && self.tool != Tool::Select) {
+        // Rechte oder mittlere Taste schiebt den Plan, auf dem Touchpad Leertaste und linke Taste.
+        // Ein Rechtsklick ohne Bewegung beendet weiterhin das Werkzeug.
+        let space = ui.input(|i| i.key_down(egui::Key::Space));
+        let left = resp.dragged_by(PointerButton::Primary) && (space && self.drag.is_none() || self.tool != Tool::Select);
+        let pan = resp.dragged_by(PointerButton::Secondary) || resp.dragged_by(PointerButton::Middle) || left;
+        if pan {
             let d = resp.drag_delta() * ppp;
             self.cam.x -= d.x as f64 / self.cam.k;
             self.cam.y += d.y as f64 / self.cam.k;
@@ -670,6 +675,8 @@ impl App {
         self.cursor = None;
         if let Some(raw) = raw {
             match self.tool {
+                // Beim Schieben mit der Leertaste nichts auswählen oder verrücken
+                Tool::Select if space && self.drag.is_none() => {}
                 Tool::Select => self.select(ui, &resp, raw, reach, shift),
                 Tool::Symbol => {
                     if let Some(d) = symbols::get(&self.proto.key) {
@@ -701,7 +708,8 @@ impl App {
         }
         if over.is_some() {
             let c = match self.tool {
-                _ if resp.dragged_by(PointerButton::Middle) => CursorIcon::Grabbing,
+                _ if pan => CursorIcon::Grabbing,
+                _ if space => CursorIcon::Grab,
                 Tool::Select if matches!(self.drag, Some(Drag::Move { .. } | Drag::Handle { .. })) => CursorIcon::Move,
                 Tool::Select => CursorIcon::Default,
                 Tool::Symbol => CursorIcon::None,
