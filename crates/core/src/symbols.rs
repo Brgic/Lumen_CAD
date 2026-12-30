@@ -385,7 +385,7 @@ fn schema(l: &mut Lib) {
     l.add("s.motor1", "Motor 1~ Auf/Ab", "", -1.0, false, "c 0 0 4; t 0 .8 2.6 M; t 0 -2 1.6 1~; l 0 4 0 10");
     l.add("s.pumpe", "Pumpe", "", -1.0, false, "c 0 0 3.4; P -2 2 2 2 0 -3; l 0 3.4 0 10");
     l.add("s.heiz", "Heizwiderstand", "", -1.0, false, "r -5 -1.6 5 1.6; l -3 -1.6 -3 1.6; l -1 -1.6 -1 1.6; l 1 -1.6 1 1.6; l 3 -1.6 3 1.6; l 0 1.6 0 10");
-    l.add("s.app", "Apparat", "", -1.0, false, "r -6 -4 6 4; l 0 4 0 10");
+    l.add("s.app", "Apparat", "", -1.0, false, "r -8 -4 8 4; l 0 4 0 10");
     l.add("s.wp", "Wärmepumpe", "", -1.0, false, "r -6 -4 6 4; t 0 0 3 WP; l 0 4 0 10").trade = Heating;
     l.add("s.wallbox", "Ladestation", "", -1.0, false, "r -6 -4 6 4; t 0 0 3 EV; l 0 4 0 10");
     l.add("s.abgang", "Abgang", "", -1.0, false, "l 0 10 0 0; P -1.2 0 1.2 0 0 -3");

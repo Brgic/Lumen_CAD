@@ -14,7 +14,7 @@ use std::sync::Arc;
 pub use lumen_arch_core::pdf::PdfInfo;
 
 /// Farbe des grau hinterlegten Grundrisses.
-pub const GRAY: u32 = 0xFF9AA4A8;
+pub const GRAY: u32 = 0xFE9AA4A8;
 
 #[derive(Clone)]
 pub struct Raster {
@@ -209,8 +209,8 @@ fn gray(s: &mut Scene) {
         let bright = c != FG && [16, 8, 0].iter().all(|s| (c >> s & 255) > 200);
         // Flächen heller als Linien, sonst verschwinden Symbole auf gefüllten Wänden
         p.color = match p.kind {
-            Kind::Fill if bright => 0xFFEDEFF0,
-            Kind::Fill => 0xFFCBD0D2,
+            Kind::Fill if bright => 0xFEEDEFF0,
+            Kind::Fill => 0xFECBD0D2,
             _ => GRAY,
         };
     }

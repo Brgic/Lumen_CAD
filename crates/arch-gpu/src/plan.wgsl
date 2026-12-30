@@ -53,6 +53,8 @@ fn resolve(c: u32) -> vec4<f32> {
     if (c == 2u) { return select(vec4<f32>(255.0), vec4<f32>(11.0, 14.0, 16.0, 255.0), dark) / 255.0; }
     var v = vec3<f32>(f32((c >> 16u) & 255u), f32((c >> 8u) & 255u), f32(c & 255u));
     let a = f32(c >> 24u) / 255.0;
+    // Alpha knapp unter 1: Farbe ist bewusst so gewählt (grauer Grundriss) und bleibt, wie sie ist
+    if (a < 1.0) { return vec4<f32>(v / 255.0, 1.0); }
     let l = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722)) / 255.0;
     if (dark && l < 0.22) {
         v = v + (vec3<f32>(235.0, 238.0, 240.0) - v) * ((0.22 - l) / 0.22 * 0.55 + 0.12);
