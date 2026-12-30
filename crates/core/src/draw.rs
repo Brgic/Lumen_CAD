@@ -156,14 +156,18 @@ fn symbol(pen: &mut Pen, id: u64, s: &Symbol, numbers: &HashMap<u64, usize>, loo
     if look.client && !d.schema {
         let c = d.bbox.center();
         let c = s.at + turn(p2(if s.mirror { -c.x } else { c.x }, c.y) * (pen.k * s.size), s.rot);
-        let r = (d.bbox.w().hypot(d.bbox.h()) / 2.0 + 0.8) * s.size;
+        let r = (d.bbox.w().hypot(d.bbox.h()).min(9.0) / 2.0 + 0.8) * s.size;
         let ring: Vec<P2> = (0..40).map(|i| c + turn(p2(r * pen.k, 0.0), i as f64 * 9.0)).collect();
         let keep = pen.color;
         pen.color = if look.dark { 0xFF1E3238 } else { 0xFFDDF1F6 };
-        pen.poly(ring, true, true, &[]);
+        // Lange Leuchten bekämen einen riesigen Kreis
+        if d.bbox.size() < 9.0 {
+            pen.poly(ring, true, true, &[]);
+        }
         pen.color = keep;
         pen.shapes(d, s.at, s.rot, s.mirror, s.size);
-        let name = if s.count > 1 { format!("{}× {}", s.count, d.name) } else { d.name.to_string() };
+        let name = d.name.split([',', '(']).next().unwrap_or(d.name).trim();
+        let name = if s.count > 1 { format!("{}× {name}", s.count) } else { name.to_string() };
         pen.write(c - p2(0.0, (r + 1.4) * pen.k), 1.6, 0.0, 0.5, VAlign::Middle, &name);
         return;
     }

@@ -548,7 +548,7 @@ impl App {
                 Msg::Imported(Ok(i)) => {
                     let guessed = i.guessed;
                     if self.home {
-                        self.start(Project::default(), Blobs::new(), None);
+                        self.fresh();
                     }
                     if self.sheet().kind == SheetKind::Schema {
                         self.edit("", |p, n| p.sheets.insert(n + 1, Sheet::new("Grundriss", SheetKind::Plan)));

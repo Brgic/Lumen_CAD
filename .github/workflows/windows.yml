@@ -1,0 +1,50 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bauen:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      PYTHONUTF8: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc -V
+      - uses: Swatinem/rust-cache@v2
+      - name: Rechenkern prüfen
+        run: cargo test --release --locked -p lumen-cad-core
+      - name: Bauen
+        run: |
+          cargo build --release --locked -p lumen-cad
+          mkdir -p beispiel && cargo run --release --locked -p lumen-cad-core --example beispiel beispiel
+          ls -la target/release/*.exe beispiel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumenCAD
+          path: |
+            target/release/LumenCAD.exe
+            LIZENZEN.txt
+      - run: pip install pefile pyautogui pillow
+      - name: Kein Netzwerkcode in der .exe
+        run: python tests/windows/netz.py target/release/LumenCAD.exe
+      - name: Programm starten
+        run: python tests/windows/start.py target/release/LumenCAD.exe beispiel/Beispiel.lumencad bilder
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pruefbilder
+          path: |
+            bilder
+            beispiel
