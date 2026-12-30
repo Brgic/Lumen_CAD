@@ -1,0 +1,13 @@
+[package]
+name = "lumen-arch-core"
+description = "Rechenkern von Lumen Arch: Lesen, Umwandeln, Fang und Messen, ohne Oberfläche"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+acadrust = "0.7.0"
+hayro = "0.10"
+smallvec = { version = "1", features = ["union"] }
+serde = { version = "1", features = ["derive"] }
+regex-lite = "0.1"
