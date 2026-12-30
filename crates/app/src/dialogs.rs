@@ -211,7 +211,7 @@ impl App {
                         ("Mausrad", "Zoomen; der Punkt unter dem Zeiger bleibt stehen"),
                         ("Mittlere Taste", "Verschieben; Doppelklick zeigt das ganze Blatt"),
                         ("Rechte Taste, Esc", "Beenden, zurück zur Auswahl"),
-                        ("V  L  Q  W  T  M", "Auswahl, Leitung, Raum, Wand, Text, Mass"),
+                        ("V  E  L  Q  W  T  M", "Auswahl, Verteilen, Leitung, Raum, Wand, Text, Mass"),
                         ("R, S", "Drehen, spiegeln"),
                         ("Umschalt halten", "Frei setzen ohne Wand und Flucht; Gerade umkehren"),
                         ("Zahl und Enter", "Genaue Länge in Metern beim Zeichnen"),

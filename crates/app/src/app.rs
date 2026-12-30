@@ -1,6 +1,6 @@
 //! Fenster, Projekt, Dateien und Tastatur.
 
-use crate::canvas::{Cursor, Drag, Tool, Under};
+use crate::canvas::{Cursor, Drag, Shape, Tool, Under};
 use crate::icons;
 use crate::theme::*;
 use eframe::egui::{self, Align, Align2, Color32, Context, CornerRadius, Frame, Key, Layout, Margin, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -13,6 +13,7 @@ use lumen_cad_core::arch::snap::Index;
 use lumen_cad_core::draw::{self, Drawing};
 use lumen_cad_core::import::{self, Imported, PdfInfo, Raster};
 use lumen_cad_core::model::*;
+use lumen_cad_core::spread::{MAX, Spread};
 use lumen_cad_core::store::{self, Blobs};
 use lumen_cad_core::{demo, dxf, material, pdf, symbols};
 use serde::{Deserialize, Serialize};
@@ -141,6 +142,11 @@ pub struct App {
     pub door: f64,
     pub window: f64,
 
+    pub spread: Spread,
+    pub shape: Shape,
+    /// Verteilte Symbole gleich mit Leitungen verbinden.
+    pub chain: bool,
+
     pub snap: bool,
     pub ortho: bool,
     pub dark: bool,
@@ -255,6 +261,9 @@ impl App {
             thick: 150.0,
             door: 900.0,
             window: 1200.0,
+            spread: Spread::default(),
+            shape: Shape::Room,
+            chain: false,
             snap: true,
             ortho: false,
             dark: config.dark,
@@ -421,7 +430,7 @@ impl App {
 
     fn flip(&mut self) {
         match self.tool {
-            Tool::Symbol => self.proto.mirror = !self.proto.mirror,
+            Tool::Symbol | Tool::Array => self.proto.mirror = !self.proto.mirror,
             Tool::Select if !self.sel.is_empty() => {
                 let sel = self.sel.clone();
                 self.edit("", |p, n| {
@@ -454,7 +463,9 @@ impl App {
         let Some(d) = symbols::get(key) else { return };
         self.proto = Symbol { height: d.height, ..Symbol::new(key, p2(0.0, 0.0), d.label, "") };
         self.proto_trade = d.trade;
-        self.use_tool(Tool::Symbol);
+        // Beim Verteilen nur das Symbol wechseln
+        let keep = self.tool == Tool::Array && !d.schema;
+        self.use_tool(if keep { Tool::Array } else { Tool::Symbol });
         self.side = Some(Side::Props);
     }
 
@@ -925,12 +936,17 @@ impl App {
             (Key::V, _) => self.use_tool(Tool::Select),
             (Key::L, _) => self.use_tool(Tool::Wire),
             (Key::W, _) => self.use_tool(Tool::Wall),
+            (Key::E, _) if self.sheet().kind == SheetKind::Plan => self.start_array(),
             (Key::Q, _) => self.use_tool(Tool::Room),
             (Key::T, _) => self.use_tool(Tool::Text),
             (Key::M, _) => self.use_tool(Tool::Dim),
             (Key::F3, _) => self.snap = !self.snap,
             (Key::F8, _) => self.ortho = !self.ortho,
             (Key::Home, _) => self.fitted = false,
+            (Key::ArrowLeft, _) if self.tool == Tool::Array => self.spread.cols = self.spread.cols.saturating_sub(1).max(1),
+            (Key::ArrowRight, _) if self.tool == Tool::Array => self.spread.cols = (self.spread.cols + 1).min(MAX),
+            (Key::ArrowDown, _) if self.tool == Tool::Array => self.spread.rows = self.spread.rows.saturating_sub(1).max(1),
+            (Key::ArrowUp, _) if self.tool == Tool::Array => self.spread.rows = (self.spread.rows + 1).min(MAX),
             (Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown, _) if !self.sel.is_empty() => {
                 let schema = self.sheet().kind == SheetKind::Schema;
                 let step = if schema { 2.5 } else if shift { 100.0 } else { 10.0 };

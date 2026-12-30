@@ -10,6 +10,7 @@
 - Grundriss hinterlegen: DWG, DXF, PDF, JPG, PNG. Der Massstab wird bei PDFs im Plan gesucht und lässt sich an einer bekannten Strecke ausrichten.
 - Oder selbst zeichnen: Räume mit genauem Innenmass, Wände, Türen, Fenster, Masse, Texte
 - Über 100 Symbole für Licht, Kraft, Apparate, Heizung, Telematik, Sonnerie, Brand- und Einbruchschutz. An Wänden drehen sie sich von selbst richtig.
+- Leuchten verteilen: Raum anpeilen, Rechteck oder Linie wählen, Anzahl oder Raster vorgeben, auf Wunsch gleich verdrahtet
 - Leitungen von Symbol zu Symbol, nach Verlegeart gestrichelt (Decke, Boden, Wand, Hohldecke, Trasse, Kanal). Sie wandern mit, wenn ein Symbol verschoben wird.
 - Bauherrenansicht: ohne Leitungen, mit Namen statt Kürzeln
 
@@ -36,7 +37,7 @@
 | | |
 |---|---|
 | Mausrad, mittlere Taste | zoomen, verschieben |
-| V L Q W T M | Auswahl, Leitung, Raum, Wand, Text, Mass |
+| V E L Q W T M | Auswahl, Verteilen, Leitung, Raum, Wand, Text, Mass |
 | R, S | drehen, spiegeln |
 | Zahl und Enter | genaue Länge in Metern, beim Raum z. B. `4.2x3.5` |
 | Umschalt | frei setzen, ohne Wand und Flucht |

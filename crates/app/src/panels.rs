@@ -1,7 +1,7 @@
 //! Werkzeuge, Symbolauswahl, Eigenschaften, Material und Ebenen.
 
 use crate::app::{App, Side, pill, tool_button};
-use crate::canvas::Tool;
+use crate::canvas::{Shape, Tool};
 use crate::dialogs::{choice, field};
 use crate::icons;
 use crate::paint;
@@ -10,6 +10,7 @@ use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Ui, Vec2, vec2}
 use lumen_cad_core::draw::{metres, room_area};
 use lumen_cad_core::model::*;
 use lumen_cad_core::paths::{self, TEMPLATES};
+use lumen_cad_core::spread::{How, MAX};
 use lumen_cad_core::{material, symbols};
 
 const CABLES: [&str; 18] = [
@@ -34,6 +35,16 @@ fn title(ui: &mut Ui, t: &str, sub: &str) {
     ui.add_space(6.0);
 }
 
+/// Inhalt in fester Breite. Ohne das meldet zu breiter Inhalt dem Seitenfeld bei jedem Bild
+/// etwas mehr Platzbedarf, und es wächst von selbst.
+fn fixed(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let r = ui.available_rect_before_wrap();
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    inner.set_clip_rect(r.intersect(ui.clip_rect()));
+    add(&mut inner);
+    ui.advance_cursor_after_rect(r);
+}
+
 fn small(ui: &mut Ui, t: &str) {
     ui.add_space(3.0);
     ui.label(RichText::new(t).size(12.5).color(FAINT));
@@ -56,6 +67,16 @@ fn metre(ui: &mut Ui, name: &str, mm: &mut f64, range: std::ops::RangeInclusive<
     let r = ui.add(egui::DragValue::new(&mut m).speed(0.005).range(range).fixed_decimals(3).suffix(" m"));
     *mm = (m * 1000.0).round();
     r.changed()
+}
+
+fn stepper(ui: &mut Ui, n: &mut u32) {
+    if ui.button("−").clicked() {
+        *n = n.saturating_sub(1).max(1);
+    }
+    ui.add(egui::DragValue::new(n).range(1..=MAX).speed(0.05));
+    if ui.button("+").clicked() {
+        *n = (*n + 1).min(MAX);
+    }
 }
 
 fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade) {
@@ -102,11 +123,12 @@ fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade) {
 fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool) {
     small(ui, "Kabel oder Rohr");
     ui.horizontal(|ui| {
-        let r = ui.add(egui::TextEdit::singleline(&mut w.cable).desired_width(ui.available_width() - 44.0).margin(vec2(10.0, 7.0)));
+        let room = ui.available_width() - 34.0 - ui.spacing().item_spacing.x;
+        let r = ui.add_sized([room, 32.0], egui::TextEdit::singleline(&mut w.cable).margin(vec2(10.0, 7.0)));
         if r.changed() {
             w.cores = cores(&w.cable);
         }
-        let b = ui.button("▾");
+        let b = ui.add_sized([34.0, 32.0], egui::Button::new("…"));
         egui::Popup::menu(&b).show(|ui| {
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 for c in CABLES {
@@ -133,7 +155,10 @@ fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool) {
         });
         if w.pts.len() < 3 {
             small(ui, "Form");
-            choice(ui, &mut w.bulge, &[(0.0, "Gerade"), (0.2, "Bogen links"), (-0.2, "Bogen rechts")]);
+            let mut side = if w.bulge == 0.0 { 0 } else { w.bulge.signum() as i32 };
+            if choice(ui, &mut side, &[(0, "Gerade"), (1, "Bogen links"), (-1, "Bogen rechts")]) {
+                w.bulge = side as f64 * 0.2;
+            }
         }
     }
     trade_box(ui, trade);
@@ -146,6 +171,7 @@ impl App {
         egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
             for (t, i, n, tip, only) in [
                 (Tool::Select, icons::SELECT, "Auswahl", "V", false),
+                (Tool::Array, icons::ARRAY, "Verteilen", "E", true),
                 (Tool::Wire, icons::WIRE, "Leitung", "L", false),
                 (Tool::Room, icons::ROOM, "Raum", "Q", true),
                 (Tool::Wall, icons::WALL, "Wand", "W", true),
@@ -162,7 +188,7 @@ impl App {
                 let r = tool_button(ui, i, n, self.tool == t);
                 let r = if tip.is_empty() { r } else { r.on_hover_text(format!("Taste {tip}")) };
                 if r.clicked() {
-                    self.use_tool(t);
+                    if t == Tool::Array { self.start_array() } else { self.use_tool(t) }
                     if self.side == Some(Side::Layers) || self.side == Some(Side::Material) {
                         self.side = Some(Side::Props);
                     }
@@ -183,6 +209,10 @@ impl App {
     }
 
     pub fn palette(&mut self, ui: &mut Ui) {
+        fixed(ui, |ui| self.palette_body(ui));
+    }
+
+    fn palette_body(&mut self, ui: &mut Ui) {
         let schema = self.sheet().kind == SheetKind::Schema;
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Symbol suchen").desired_width(f32::INFINITY).margin(vec2(10.0, 7.0)));
         ui.add_space(4.0);
@@ -256,7 +286,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for d in row {
                     let r = ui.allocate_response(vec2(w, 54.0), Sense::click());
-                    let on = self.tool == Tool::Symbol && self.proto.key == d.key;
+                    let on = matches!(self.tool, Tool::Symbol | Tool::Array) && self.proto.key == d.key;
                     let fav = self.config.favorites.iter().any(|k| k == d.key);
                     let bg = if on { ACTIVE } else if r.hovered() { CARD_TOP } else { CARD_HI };
                     ui.painter().rect_filled(r.rect, 10.0, bg);
@@ -288,10 +318,12 @@ impl App {
     }
 
     pub fn side_panel(&mut self, ui: &mut Ui, s: Side) {
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match s {
-            Side::Props => self.props(ui),
-            Side::Material => self.material(ui),
-            Side::Layers => self.layers(ui),
+        fixed(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match s {
+                Side::Props => self.props(ui),
+                Side::Material => self.material(ui),
+                Side::Layers => self.layers(ui),
+            });
         });
     }
 
@@ -392,6 +424,10 @@ impl App {
             });
         }
         ui.add_space(12.0);
+        let symbols = self.sheet().items.iter().filter(|i| i.symbol().is_some() && self.sel.contains(&i.id)).count();
+        if symbols > 2 && !schema && pill(ui, "In einer Reihe gleich verteilen", vec2(ui.available_width(), 36.0), false).clicked() {
+            self.even_out();
+        }
         ui.horizontal(|ui| {
             let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
             if pill(ui, "Verdoppeln", vec2(w, 36.0), false).clicked() {
@@ -404,12 +440,100 @@ impl App {
         });
     }
 
+    /// Einzeln setzen oder verteilen.
+    fn placing(&mut self, ui: &mut Ui) {
+        small(ui, "Setzen");
+        let mut s = (self.tool == Tool::Array).then_some(self.shape);
+        if choice(ui, &mut s, &[(None, "Einzeln"), (Some(Shape::Room), "Raum"), (Some(Shape::Rect), "Rechteck"), (Some(Shape::Line), "Linie")]) {
+            match s {
+                Some(s) => {
+                    self.shape = s;
+                    self.use_tool(Tool::Array);
+                }
+                None => self.use_tool(Tool::Symbol),
+            }
+        }
+    }
+
+    fn spread_fields(&mut self, ui: &mut Ui) {
+        let hint = match self.shape {
+            Shape::Room => "Zeiger in den Raum halten: Er wird zwischen den Wänden erkannt. Stören Möbel, blende sie unter „Ebenen“ aus oder nimm „Rechteck“.",
+            Shape::Rect => "Zwei Ecken anklicken.",
+            Shape::Line => "Anfang und Ende anklicken.",
+        };
+        ui.add(egui::Label::new(RichText::new(hint).size(12.5).color(FAINT)).wrap());
+        let line = self.shape == Shape::Line;
+        let s = &mut self.spread;
+        small(ui, "Vorgabe");
+        choice(ui, &mut s.how, &[(How::Count, "Anzahl"), (How::Pitch, "Raster"), (How::Both, "Beides")]);
+        if s.how != How::Pitch {
+            small(ui, if line { "Anzahl" } else { "Anzahl nebeneinander × untereinander" });
+            ui.horizontal(|ui| {
+                stepper(ui, &mut s.cols);
+                if !line {
+                    ui.label("×");
+                    stepper(ui, &mut s.rows);
+                }
+            });
+        }
+        if s.how != How::Count {
+            small(ui, if line { "Abstand" } else { "Raster waagrecht × senkrecht" });
+            ui.horizontal(|ui| {
+                let field = |ui: &mut Ui, mm: &mut f64| {
+                    let mut m = *mm / 1000.0;
+                    ui.add(egui::DragValue::new(&mut m).speed(0.01).range(0.05..=20.0).fixed_decimals(3).suffix(" m"));
+                    *mm = (m * 1000.0).round();
+                };
+                field(ui, &mut s.dx);
+                if !line {
+                    ui.label("×");
+                    field(ui, &mut s.dy);
+                }
+            });
+            ui.horizontal(|ui| {
+                for (t, d) in [("0.60", 600.0), ("0.625", 625.0), ("1.20", 1200.0), ("1.25", 1250.0)] {
+                    if ui.add(egui::Button::new(RichText::new(t).size(12.5).color(DIM)).fill(CARD_HI)).on_hover_text("Übliches Mass, z. B. einer Rasterdecke").clicked() {
+                        (s.dx, s.dy) = (d, d);
+                    }
+                }
+            });
+        }
+        if s.how == How::Both {
+            ui.label(RichText::new("Wird mittig gesetzt").size(12.5).color(FAINT));
+        } else {
+            small(ui, "Abstand zur Wand");
+            let mut own = s.edge.is_some();
+            if choice(ui, &mut own, &[(false, "Automatisch"), (true, "Eigener")]) {
+                s.edge = own.then_some(600.0);
+            }
+            if let Some(e) = &mut s.edge {
+                metre(ui, if s.how == How::Pitch { "Mindestens" } else { "Genau" }, e, 0.0..=10.0);
+            }
+        }
+        ui.add_space(6.0);
+        ui.checkbox(&mut self.chain, "Gleich mit Leitungen verbinden");
+        if self.chain {
+            ui.label(RichText::new(format!("{}, {}", self.wire.cable, self.wire.run.name())).size(12.5).color(FAINT));
+        }
+    }
+
     fn tool_props(&mut self, ui: &mut Ui) {
         match self.tool {
             Tool::Symbol => {
                 let name = symbols::get(&self.proto.key).map_or("", |d| d.name);
                 title(ui, name, "Gilt für die nächsten Symbole");
+                if self.sheet().kind == SheetKind::Plan {
+                    self.placing(ui);
+                }
                 symbol_fields(ui, &mut self.proto, &mut self.proto_trade);
+            }
+            Tool::Array => {
+                let name = symbols::get(&self.proto.key).map_or("", |d| d.name);
+                title(ui, "Verteilen", name);
+                self.placing(ui);
+                self.spread_fields(ui);
+                ui.add_space(8.0);
+                egui::CollapsingHeader::new("Symbol").show(ui, |ui| symbol_fields(ui, &mut self.proto, &mut self.proto_trade));
             }
             Tool::Wire => {
                 title(ui, "Leitung", "Gilt für die nächsten Leitungen");

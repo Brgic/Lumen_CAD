@@ -8,6 +8,7 @@ pub mod material;
 pub mod model;
 pub mod paths;
 pub mod pdf;
+pub mod spread;
 pub mod store;
 pub mod symbols;
 

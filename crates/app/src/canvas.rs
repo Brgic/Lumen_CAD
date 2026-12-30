@@ -3,13 +3,14 @@
 use crate::app::{App, Dialog, Side};
 use crate::paint::{self, Ink, View};
 use crate::theme::{self, *};
-use eframe::egui::{self, Align2, Color32, CursorIcon, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, CursorIcon, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use lumen_arch_gpu::{Look as GpuLook, PlanGpu, Target};
 use lumen_cad_core::arch::geom::{Box2, P2, inside, on_segment, p2};
 use lumen_cad_core::arch::scene::{Camera, Kind, Prim, Scene};
 use lumen_cad_core::arch::snap::{self, Index, SnapType};
 use lumen_cad_core::draw::{self, Look, metres, wall_parts, work_area};
 use lumen_cad_core::model::*;
+use lumen_cad_core::spread::{self, Area};
 use lumen_cad_core::symbols;
 use std::collections::HashMap;
 
@@ -17,6 +18,7 @@ use std::collections::HashMap;
 pub enum Tool {
     Select,
     Symbol,
+    Array,
     Wire,
     Wall,
     Room,
@@ -29,11 +31,27 @@ pub enum Tool {
     Calibrate,
 }
 
+/// Worauf verteilt wird.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shape {
+    Room,
+    Rect,
+    Line,
+}
+
+/// Vorschau beim Verteilen: Symbole mit Drehung, Umriss und Angaben.
+struct Array {
+    spots: Vec<(P2, f64)>,
+    outline: Vec<P2>,
+    text: String,
+}
+
 impl Tool {
     pub fn hint(self) -> &'static str {
         match self {
             Tool::Select => "Klicken wählt aus, Ziehen verschiebt. Umschalt nimmt dazu, R dreht, Entf löscht.",
             Tool::Symbol => "Klicken setzt das Symbol, an Wänden dreht es sich von selbst. R dreht, S spiegelt, Esc beendet.",
+            Tool::Array => "Pfeiltasten ändern die Anzahl. Klicken setzt alle, R dreht, Strg+Z nimmt sie zurück.",
             Tool::Wire => "Von Symbol zu Symbol klicken. Rechte Taste oder Esc beendet.",
             Tool::Wall => "Ecken anklicken oder Länge in Metern tippen und Enter. Rechte Taste beendet, erster Punkt schliesst.",
             Tool::Room => "Zwei Ecken anklicken oder Innenmass tippen, z. B. 4.2 x 3.5, und Enter.",
@@ -374,6 +392,7 @@ impl App {
                 self.side = Some(Side::Props);
                 self.focus_text = true;
             }
+            Tool::Array if self.shape == Shape::Room || self.pts.len() == 1 => self.put_array(raw),
             Tool::Circle if self.pts.len() == 1 => {
                 let (at, r) = (self.pts[0], self.pts[0].dist(c.p));
                 self.pts.clear();
@@ -414,6 +433,126 @@ impl App {
                 }
             }
         }
+    }
+
+    pub fn start_array(&mut self) {
+        // Wandapparate verteilt man selten; aus der Werkzeugleiste beginnt es mit Spots
+        if self.tool != Tool::Symbol && symbols::get(&self.proto.key).is_none_or(|d| d.wall || d.schema) {
+            self.pick("spot");
+        }
+        self.group = symbols::get(&self.proto.key).map_or("", |d| d.group).into();
+        self.use_tool(Tool::Array);
+        self.side = Some(Side::Props);
+    }
+
+    /// Lange Kanten rund um den Punkt: eigene Wände und der hinterlegte Plan.
+    fn walls_around(&self, at: P2) -> Vec<(P2, P2)> {
+        const SHORT: f64 = 800.0;
+        let mut out = Vec::new();
+        for i in &self.sheet().items {
+            if let Data::Wall { pts, thick, closed } = &i.data {
+                for w in wall_parts(pts, *thick, *closed) {
+                    out.extend([(w[0], w[1]), (w[2], w[3])]);
+                }
+            }
+        }
+        if let (Some(u), Some(l)) = (self.sheet().underlay.as_ref().filter(|u| u.visible), &self.under) {
+            let zone = Box2::around(u.to_scene(at), 40_000.0 / u.mm_per_unit);
+            for n in l.index.query(&l.scene, zone) {
+                let p = &l.scene.prims[n];
+                if !l.scene.layers[p.layer as usize].visible || !matches!(p.kind, Kind::Line | Kind::Fill) || p.dash.is_some() || p.bbox.size() * u.mm_per_unit < SHORT {
+                    continue;
+                }
+                for r in p.rings() {
+                    let n = r.len();
+                    let to = if p.is_ring() { n } else { n.saturating_sub(1) };
+                    out.extend((0..to).map(|i| (u.to_world(r[i]), u.to_world(r[(i + 1) % n]))).filter(|e| e.0.dist(e.1) >= SHORT));
+                }
+            }
+        }
+        out
+    }
+
+    /// Verteilung unter dem Zeiger nach den Angaben rechts.
+    fn array(&self, raw: P2) -> Option<Array> {
+        let to = self.cursor.as_ref().map_or(raw, |c| c.p);
+        let turned = self.proto.rot;
+        let m = |v: f64| metres(v);
+        // tatsächlicher Abstand und Rand aus den Lagen
+        let facts = |x: &[f64], len: f64| (x.get(1).map(|b| b - x[0]), x[0].min(len - x[x.len() - 1]));
+        if self.shape == Shape::Line {
+            let a = *self.pts.first()?;
+            let (d, l) = (to - a, to.dist(a));
+            if l < 1.0 {
+                return None;
+            }
+            let u = d * (1.0 / l);
+            let x = self.spread.line(l);
+            let angle = norm(u.y.atan2(u.x).to_degrees() + turned);
+            // Wandapparate stehen mit dem Rücken an der Linie
+            let def = symbols::get(&self.proto.key)?;
+            let back = if def.wall { -def.bbox.y0 * self.proto.size * self.sheet().scale } else { 0.0 };
+            let out = turn(p2(0.0, back), angle);
+            let (pitch, edge) = facts(&x, l);
+            let text = format!("{} Stück{}   Rand {} m", x.len(), pitch.map_or(String::new(), |p| format!("   Abstand {} m", m(p))), m(edge));
+            return Some(Array { spots: x.iter().map(|x| (a + u * *x + out, angle)).collect(), outline: vec![a, to], text });
+        }
+        let area = if self.shape == Shape::Room {
+            spread::room(raw, &self.walls_around(raw))?
+        } else {
+            let a = *self.pts.first()?;
+            Area { o: p2(a.x.min(to.x), a.y.min(to.y)), u: p2(1.0, 0.0), w: (a.x - to.x).abs(), h: (a.y - to.y).abs() }
+        };
+        if area.w < 1.0 || area.h < 1.0 {
+            return None;
+        }
+        let (pts, cols, rows) = area.points(&self.spread);
+        let (xs, ys) = self.spread.grid(area.w, area.h);
+        let ((dx, ex), (dy, ey)) = (facts(&xs, area.w), facts(&ys, area.h));
+        let pitch = match (dx, dy) {
+            (Some(x), Some(y)) => format!("   Raster {} × {} m", m(x), m(y)),
+            (Some(d), None) | (None, Some(d)) => format!("   Abstand {} m", m(d)),
+            _ => String::new(),
+        };
+        let angle = norm(area.u.y.atan2(area.u.x).to_degrees() + turned);
+        Some(Array {
+            spots: pts.into_iter().map(|p| (p, angle)).collect(),
+            outline: area.corners().to_vec(),
+            text: format!("{cols} × {rows} = {} Stück{pitch}   Rand {} / {} m", cols * rows, m(ex), m(ey)),
+        })
+    }
+
+    fn put_array(&mut self, raw: P2) {
+        let Some(a) = self.array(raw) else { return };
+        self.pts.clear();
+        self.links.clear();
+        let (proto, trade, chain) = (self.proto.clone(), self.proto_trade, self.chain);
+        let (wire, wire_trade) = (Wire { bulge: 0.0, ..self.wire.clone() }, self.wire_trade);
+        let count = a.spots.len();
+        self.edit("", |p, n| {
+            let mut last: Option<(u64, P2)> = None;
+            for (at, rot) in a.spots {
+                let id = p.add(n, trade, Data::Symbol(Symbol { at, rot, ..proto.clone() }));
+                if let (true, Some((from, q))) = (chain, last) {
+                    p.add(n, wire_trade, Data::Wire(Wire { pts: vec![q, at], from: Some(from), to: Some(id), ..wire.clone() }));
+                }
+                last = Some((id, at));
+            }
+        });
+        self.toast(format!("{count} Stück gesetzt. Strg+Z nimmt sie zurück."));
+    }
+
+    /// Ausgewählte Symbole in eine Reihe mit gleichen Abständen rücken.
+    pub fn even_out(&mut self) {
+        let l: Vec<(u64, P2)> = self.sheet().items.iter().filter(|i| self.sel.contains(&i.id)).filter_map(|i| Some((i.id, i.symbol()?.at))).collect();
+        let to = spread::even(&l.iter().map(|x| x.1).collect::<Vec<_>>());
+        self.edit("", |p, n| {
+            for ((id, _), q) in l.iter().zip(to) {
+                if let Some(Item { data: Data::Symbol(s), .. }) = p.sheets[n].item_mut(*id) {
+                    s.at = q;
+                }
+            }
+        });
     }
 
     fn room(&mut self, to: P2) {
@@ -540,6 +679,8 @@ impl App {
                     }
                 }
                 Tool::Dim if self.pts.len() == 2 => {}
+                Tool::Array if self.shape == Shape::Room => {}
+                Tool::Array => self.cursor = Some(self.snap_to(raw, reach, self.shape == Shape::Line && self.ortho != shift)),
                 _ => self.cursor = Some(self.snap_to(raw, reach, self.tool.ortho() && self.ortho != shift)),
             }
             if resp.clicked() && self.tool != Tool::Select {
@@ -873,6 +1014,27 @@ impl App {
             let r = Rect::from_two_pos(v.to(*start), v.to(raw));
             g.rect(r, 0.0, accent.gamma_multiply(0.12), Stroke::new(1.0, accent), StrokeKind::Inside);
         }
+        if self.tool == Tool::Array {
+            match self.array(raw) {
+                Some(a) => {
+                    let mut l: Vec<Pos2> = a.outline.iter().map(|p| v.to(*p)).collect();
+                    l.push(l[0]);
+                    g.extend(egui::Shape::dashed_line(&l, Stroke::new(1.5, accent), 7.0, 5.0));
+                    let mut list: Vec<Prim> = Vec::new();
+                    for (at, rot) in a.spots {
+                        let data = Data::Symbol(Symbol { at, rot, ..self.proto.clone() });
+                        draw::draw_item(&mut list, &Item { id: 0, trade: self.proto_trade, data }, scale, false, &HashMap::new(), &HashMap::new(), self.look());
+                    }
+                    paint::prims(g, v, &list, &Ink { scale, dark: self.dark, paper, tint: None, wider: 0.4 });
+                    // Über der Fläche, damit das Schildchen keine Leuchte verdeckt
+                    let b = Rect::from_points(&l);
+                    let at = pos2(b.min.x.max(v.rect.min.x + 8.0), (b.min.y - 32.0).max(v.rect.min.y + 8.0));
+                    pill(g, at, &a.text, accent);
+                }
+                None if self.shape == Shape::Room => pill(g, v.to(raw) + vec2(16.0, 26.0), "Kein Raum erkannt. Rechts „Rechteck“ wählen", warn),
+                None => {}
+            }
+        }
         // Vorschau unter dem Zeiger
         if let Some((trade, data)) = self.ghost(raw, reach) {
             let label = self.measure(&data);
@@ -889,7 +1051,7 @@ impl App {
         }
         if let Some(c) = &self.cursor {
             for (a, b) in &c.guides {
-                g.extend(Shape::dashed_line(&[v.to(*a), v.to(*b)], Stroke::new(1.0, warn), 5.0, 4.0));
+                g.extend(egui::Shape::dashed_line(&[v.to(*a), v.to(*b)], Stroke::new(1.0, warn), 5.0, 4.0));
             }
             if !c.what.is_empty() && self.tool != Tool::Symbol && self.tool != Tool::Select {
                 let p = v.to(c.p);

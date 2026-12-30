@@ -91,6 +91,7 @@ pub const ROOM: &str = "M4,5 H20 V19 H4 Z M7,8 H17 V16 H7 Z";
 pub const DOOR: &str = "M3,19 H7 M7,19 V6 A13,13 0 0 1 20,19 M20,19 H21";
 pub const WINDOW: &str = "M3,9 H21 V15 H3 Z M3,12 H21";
 pub const TEXT_T: &str = "M5,7 V5 H19 V7 M12,5 V19 M9,19 H15";
+pub const ARRAY: &str = "M4,4 H20 V20 H4 Z M8.5,8.5 v.01 M15.5,8.5 v.01 M8.5,15.5 v.01 M15.5,15.5 v.01";
 pub const LINE: &str = "M5,19 L19,5";
 pub const CIRCLE: &str = "M12,4 A8,8 0 1 0 12,20 A8,8 0 1 0 12,4";
 pub const SAVE: &str = "M5,4 H16 L20,8 V20 H5 Z M8,4 V9 H15 V4 M8,20 V14 H17 V20";
