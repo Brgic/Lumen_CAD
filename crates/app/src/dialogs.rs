@@ -141,6 +141,12 @@ impl App {
             }
             Dialog::Project(m) => {
                 head(ui, "Projekt", "Diese Angaben stehen im Plankopf aller Blätter.");
+                let mut n = self.project.norm;
+                ui.label(RichText::new("Land für Symbole, Farben und Sprache des Plankopfs").size(12.5).color(FAINT));
+                if choice(ui, &mut n, &[(Norm::Swiss, "Schweiz"), (Norm::Croatian, "Kroatien")]) {
+                    self.use_norm(n);
+                }
+                ui.add_space(4.0);
                 field(ui, "Projekt", &mut m.title);
                 field(ui, "Adresse", &mut m.address);
                 ui.columns(2, |c| {

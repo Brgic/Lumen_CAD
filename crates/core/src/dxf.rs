@@ -145,7 +145,7 @@ impl Out {
     }
 
     /// Block des Symbols in Papiermillimetern, beim ersten Gebrauch angelegt.
-    fn block(&mut self, d: &'static symbols::Def) -> Option<String> {
+    fn block(&mut self, d: &'static symbols::Def, norm: Norm) -> Option<String> {
         if let Some(n) = self.blocks.get(d.key) {
             return Some(n.clone());
         }
@@ -154,7 +154,7 @@ impl Out {
         r.set_handle(self.doc.allocate_handle());
         r.block_entity_handle = self.doc.allocate_handle();
         r.block_end_handle = self.doc.allocate_handle();
-        r.description = d.name.into();
+        r.description = d.title(norm).into();
         let owner = r.handle;
         self.doc.block_records.add(r).ok()?;
         for p in form(d) {
@@ -185,18 +185,18 @@ pub fn export(p: &Project, blobs: &Blobs, n: usize) -> Result<Vec<u8>, String> {
         let l = import::load(&crate::model::Underlay { gray: false, ..u.clone() }, blobs)?;
         for q in l.scene.prims.iter().filter(|q| l.scene.layers[q.layer as usize].visible && !q.free) {
             let info = &l.scene.layers[q.layer as usize];
-            let layer = o.layer(&format!("Plan {}", info.name), info.color);
+            let layer = o.layer(&format!("{} {}", p.norm.word("Plan"), info.name), info.color);
             o.prim(q, &Place { layer: &layer, color: rgb(q.color), owner: Handle::NULL, map: &|q| u.to_world(q), k: u.mm_per_unit });
         }
     }
     let d = draw_sheet(p, n, Look::default());
     for (id, span) in &d.spans {
         let Some(i) = s.item(*id) else { continue };
-        let layer = o.layer(&i.trade.layer(), i.trade.rgb());
+        let layer = o.layer(&format!("E-{}", p.norm.word(i.trade.name())), p.color(i.trade, false));
         let mut from = span.start;
         if let Data::Symbol(y) = &i.data
             && let Some(def) = symbols::get(&y.key)
-            && let Some(name) = o.block(def)
+            && let Some(name) = o.block(def, p.norm)
         {
             let k = s.scale * y.size;
             let mut e = Insert::new(name, v3(y.at)).with_scale(if y.mirror { -k } else { k }, k, k).with_rotation(y.rot.to_radians());
@@ -206,11 +206,11 @@ pub fn export(p: &Project, blobs: &Blobs, n: usize) -> Result<Vec<u8>, String> {
             from += form(def).len();
         }
         for q in &d.prims[from.min(span.end)..span.end] {
-            let color = if q.color == i.trade.rgb() { Color::ByLayer } else { rgb(q.color) };
+            let color = if q.color == p.color(i.trade, false) { Color::ByLayer } else { rgb(q.color) };
             o.prim(q, &Place { layer: &layer, color, owner: Handle::NULL, map: &same, k: 1.0 });
         }
     }
-    let frame = o.layer("E-Plankopf", 0xFF202628);
+    let frame = o.layer(&format!("E-{}", p.norm.word("Plankopf")), 0xFF202628);
     for q in draw_frame(p, n, Look::default()) {
         o.prim(&q, &Place { layer: &frame, color: rgb(q.color), owner: Handle::NULL, map: &same, k: 1.0 });
     }

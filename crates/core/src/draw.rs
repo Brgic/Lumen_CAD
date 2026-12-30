@@ -15,6 +15,16 @@ pub struct Look {
     pub dark: bool,
     /// Bauherrenansicht: ohne Leitungen, mit Namen statt Kürzeln.
     pub client: bool,
+    pub norm: Norm,
+    /// Farben des Projekts, nach Gewerk.
+    pub colors: Option<[u32; 12]>,
+}
+
+impl Look {
+    /// Ansicht mit Norm und Farben des Projekts.
+    pub fn of(self, p: &Project) -> Look {
+        Look { norm: p.norm, colors: Some(Trade::ALL.map(|t| p.color(t, self.dark))), ..self }
+    }
 }
 
 /// Gezeichnetes Blatt; `spans` ordnet jedem Objekt seine Elemente zu.
@@ -128,7 +138,11 @@ impl Pen<'_> {
 }
 
 fn color(t: Trade, look: Look) -> u32 {
-    if look.dark { t.rgb_dark() } else { t.rgb() }
+    match look.colors {
+        Some(c) => c[t.index() as usize],
+        None if look.dark => t.rgb_dark(),
+        None => t.rgb(),
+    }
 }
 
 /// Lesbare Richtung: nie auf dem Kopf.
@@ -166,7 +180,7 @@ fn symbol(pen: &mut Pen, id: u64, s: &Symbol, numbers: &HashMap<u64, usize>, loo
         }
         pen.color = keep;
         pen.shapes(d, s.at, s.rot, s.mirror, s.size);
-        let name = d.name.split([',', '(']).next().unwrap_or(d.name).trim();
+        let name = d.title(look.norm).split([',', '(']).next().unwrap_or(d.name).trim();
         let name = if s.count > 1 { format!("{}× {name}", s.count) } else { name.to_string() };
         pen.write(c - p2(0.0, (r + 1.4) * pen.k), 1.6, 0.0, 0.5, VAlign::Middle, &name);
         return;
@@ -442,6 +456,7 @@ pub fn draw_item(out: &mut Vec<Prim>, i: &Item, scale: f64, schema: bool, number
 
 /// Alle Objekte eines Blatts in Zeichenreihenfolge.
 pub fn draw_sheet(p: &Project, n: usize, look: Look) -> Drawing {
+    let look = look.of(p);
     let s = &p.sheets[n];
     let numbers = if s.kind == SheetKind::Schema { p.path_numbers() } else { HashMap::new() };
     let ends: HashMap<u64, f64> = s
@@ -469,6 +484,7 @@ pub const COLUMN: f64 = 84.0;
 
 /// Papierrahmen, Plankopf und Legende.
 pub fn draw_frame(p: &Project, n: usize, look: Look) -> Vec<Prim> {
+    let look = look.of(p);
     let s = &p.sheets[n];
     let mut out = Vec::new();
     if !s.frame {
@@ -483,9 +499,9 @@ pub fn draw_frame(p: &Project, n: usize, look: Look) -> Vec<Prim> {
     let m = &p.meta;
     let page = format!("{} / {}", n + 1, p.sheets.len());
     let scale = if s.kind == SheetKind::Plan { format!("1:{:.0}", s.scale) } else { "–".into() };
-    let field = |pen: &mut Pen, x: f64, y: f64, w: f64, name: &str, value: &str| {
+    let field = |pen: &mut Pen, x: f64, y: f64, w: f64, name: &'static str, value: &str| {
         pen.color = faint;
-        pen.text(x + 1.5, y - 2.0, 1.5, 0.0, name);
+        pen.text(x + 1.5, y - 2.0, 1.5, 0.0, look.norm.word(name));
         pen.color = ink;
         pen.text_in(x + 1.5, y - 5.6, 2.3, w - 3.0, value);
     };
@@ -548,7 +564,12 @@ pub fn draw_frame(p: &Project, n: usize, look: Look) -> Vec<Prim> {
 fn legend(pen: &mut Pen, p: &Project, n: usize, look: Look, x: f64, y0: f64, y1: f64, ink: u32) {
     let s = &p.sheets[n];
     let l = material::legend(s);
-    let mut rows = l.symbols.len() + if look.client { 0 } else { l.runs.len() };
+    // Ohne Farben sehen gleiche Verlegearten verschiedener Gewerke gleich aus: eine Zeile genügt
+    let mut runs = l.runs.clone();
+    if p.black() {
+        runs.dedup_by_key(|r| r.0);
+    }
+    let mut rows = l.symbols.len() + if look.client { 0 } else { runs.len() };
     if rows == 0 {
         return;
     }
@@ -562,7 +583,7 @@ fn legend(pen: &mut Pen, p: &Project, n: usize, look: Look, x: f64, y0: f64, y1:
     pen.color = ink;
     pen.line(x, top, x + COLUMN, top);
     pen.line(x, y0, x, top);
-    pen.text(x + 2.0, top - 4.6, 2.8, 0.0, "Legende");
+    pen.text(x + 2.0, top - 4.6, 2.8, 0.0, look.norm.word("Legende"));
     let mut i = 0;
     let mut place = |rows: &mut usize| {
         let (c, r) = (i / per, i % per);
@@ -580,11 +601,12 @@ fn legend(pen: &mut Pen, p: &Project, n: usize, look: Look, x: f64, y0: f64, y1:
         pen.shapes(d, pen.at(cx + sign / 2.0, cy) - c, 0.0, false, size);
         pen.color = ink;
         let own = !label.is_empty() && label != d.label && d.key != "app";
-        let text = if own || d.key == "app" && !label.is_empty() { format!("{} ({label})", d.name) } else { d.name.to_string() };
+        let name = d.title(look.norm);
+        let text = if own || d.key == "app" && !label.is_empty() { format!("{name} ({label})") } else { name.to_string() };
         pen.text_in(cx + sign + 1.0, cy, 2.1, w - sign - 2.0, &text);
     }
     if !look.client {
-        for (run, trade) in &l.runs {
+        for (run, trade) in &runs {
             let (cx, cy) = place(&mut rows);
             pen.color = color(*trade, look);
             let keep = std::mem::replace(&mut pen.weight, run.weight());
@@ -592,7 +614,11 @@ fn legend(pen: &mut Pen, p: &Project, n: usize, look: Look, x: f64, y0: f64, y1:
             pen.poly(q, false, false, run.dash());
             pen.weight = keep;
             pen.color = ink;
-            pen.text_in(cx + sign + 1.0, cy, 2.1, w - sign - 2.0, &format!("{} – {}", run.name(), trade.name()));
+            let mut text = look.norm.word(run.name()).to_string();
+            if !p.black() {
+                text += &format!(" – {}", look.norm.word(trade.name()));
+            }
+            pen.text_in(cx + sign + 1.0, cy, 2.1, w - sign - 2.0, &text);
         }
     }
 }

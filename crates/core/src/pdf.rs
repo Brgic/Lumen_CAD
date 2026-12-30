@@ -189,7 +189,7 @@ fn underlay(s: &mut Surface, font: &Font, u: &Underlay, l: &Loaded, map: &dyn Fn
 pub fn export(p: &Project, blobs: &Blobs, sheets: &[usize], client: bool) -> Result<Vec<u8>, String> {
     let mut doc = Document::new();
     let font = Font::new(lumen_arch_gpu::font::FONT.to_vec().into(), 0).ok_or("Die eingebaute Schrift fehlt.")?;
-    let look = Look { dark: false, client };
+    let look = Look { client, ..Look::default() };
     for n in sheets {
         let sh = &p.sheets[*n];
         let (w, h) = sh.paper_size();
@@ -223,7 +223,7 @@ pub fn export(p: &Project, blobs: &Blobs, sheets: &[usize], client: bool) -> Res
         s.finish();
         page.finish();
     }
-    doc.set_metadata(Metadata::new().title(p.meta.title.clone()).creator("Lumen CAD".into()).language("de-CH".into()));
+    doc.set_metadata(Metadata::new().title(p.meta.title.clone()).creator("Lumen CAD".into()).language(if p.norm == Norm::Croatian { "hr" } else { "de-CH" }.into()));
     doc.finish().map_err(|e| format!("Das PDF liess sich nicht erstellen: {e:?}"))
 }
 

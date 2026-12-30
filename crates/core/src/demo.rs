@@ -35,6 +35,27 @@ impl Flat {
     }
 }
 
+/// Beispiel für das gewählte Land.
+pub fn project_for(n: Norm) -> (Project, Blobs) {
+    let (mut p, b) = project();
+    if p.set_norm(n) > 0 {
+        p.meta = Meta { title: "Primjer stana".into(), address: "Ulica 1, 21300 Makarska".into(), client: "Obitelj Primjer".into(), planner: "Primjer elektro".into(), ..p.meta };
+        p.sheets[0].name = "Tlocrt elektroinstalacija".into();
+        for i in &mut p.sheets[0].items {
+            if let Data::Wire(w) = &mut i.data {
+                w.cable = w.cable.replace("TT ", "PGP ");
+            }
+        }
+        p.sheets.truncate(1);
+        p.sheets.push(Sheet::new("Jednopolna shema GR", SheetKind::Schema));
+        paths::add_feed(&mut p, 1);
+        for t in [0, 0, 1, 2, 4, 5, 3, 6, 7, 10, 11, 15] {
+            paths::add_path(&mut p, 1, &paths::TEMPLATES_HR[t]);
+        }
+    }
+    (p, b)
+}
+
 pub fn project() -> (Project, Blobs) {
     let mut p = Project {
         meta: Meta {

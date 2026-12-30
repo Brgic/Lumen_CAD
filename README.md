@@ -14,6 +14,10 @@
 - Leitungen von Symbol zu Symbol, nach Verlegeart gestrichelt (Decke, Boden, Wand, Hohldecke, Trasse, Kanal). Sie wandern mit, wenn ein Symbol verschoben wird.
 - Bauherrenansicht: ohne Leitungen, mit Namen statt Kürzeln
 
+**Schweiz oder Kroatien**
+- Umschalten unten rechts: Symbole, Farben, Kabel, Legende, Plankopf und Materialliste wechseln mit, gesetzte Symbole werden getauscht
+- Farben je Gewerk frei wählbar oder alles schwarz
+
 **Schema**
 - Rund 70 Symbole, ein- und allpolig, dazu Netzwerk
 - Einspeisung und 16 Strompfade mit einem Klick; Pfadnummern zählen von selbst, volle Blätter führen auf dem nächsten weiter

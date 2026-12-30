@@ -9,7 +9,7 @@ use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Ui, Vec2, vec2};
 use lumen_cad_core::draw::{metres, room_area};
 use lumen_cad_core::model::*;
-use lumen_cad_core::paths::{self, TEMPLATES};
+use lumen_cad_core::paths;
 use lumen_cad_core::spread::{How, MAX};
 use lumen_cad_core::{material, symbols};
 
@@ -18,13 +18,15 @@ const CABLES: [&str; 18] = [
     "Glasfaser", "Koaxial", "KNX 2x2x0.8", "U72 1x4x0.8", "Leerrohr M25",
 ];
 
+const CABLES_HR: [&str; 17] = [
+    "PGP 3x1.5", "PGP 4x1.5", "PGP 5x1.5", "PGP 3x2.5", "PGP 5x2.5", "PGP 5x4", "PGP 5x6", "NYM-J 3x1.5", "NYM-J 3x2.5", "NYM-J 5x2.5", "PP00-Y 5x10", "PP00-Y 5x16", "UTP Cat 6", "Koaksijalni RG6",
+    "Optički kabel", "CS cijev 20 mm", "CS cijev 25 mm",
+];
+
+
 /// „TT 5x1.5“ → 5 Leiter.
 fn cores(cable: &str) -> u32 {
     cable.split_whitespace().find_map(|w| w.split_once('x').filter(|(_, b)| !b.contains('x')).and_then(|(a, _)| a.parse().ok())).unwrap_or(0)
-}
-
-fn rgb(c: u32) -> Color32 {
-    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
 fn title(ui: &mut Ui, t: &str, sub: &str) {
@@ -53,9 +55,9 @@ fn small(ui: &mut Ui, t: &str) {
 fn trade_box(ui: &mut Ui, t: &mut Trade) -> bool {
     let old = *t;
     small(ui, "Gewerk (Farbe und Ebene)");
-    egui::ComboBox::from_id_salt("gewerk").width(ui.available_width()).selected_text(RichText::new(t.name()).color(rgb(t.rgb_dark()))).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt("gewerk").width(ui.available_width()).selected_text(t.name()).show_ui(ui, |ui| {
         for k in Trade::ALL {
-            ui.selectable_value(t, k, RichText::new(k.name()).color(rgb(k.rgb_dark())));
+            ui.selectable_value(t, k, k.name());
         }
     });
     old != *t
@@ -120,7 +122,7 @@ fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade) {
     trade_box(ui, trade);
 }
 
-fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool) {
+fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool, norm: Norm) {
     small(ui, "Kabel oder Rohr");
     ui.horizontal(|ui| {
         let room = ui.available_width() - 34.0 - ui.spacing().item_spacing.x;
@@ -131,9 +133,9 @@ fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool) {
         let b = ui.add_sized([34.0, 32.0], egui::Button::new("…"));
         egui::Popup::menu(&b).show(|ui| {
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                for c in CABLES {
-                    if ui.button(c).clicked() {
-                        w.cable = c.into();
+                for c in if norm == Norm::Croatian { &CABLES_HR[..] } else { &CABLES[..] } {
+                    if ui.button(*c).clicked() {
+                        w.cable = (*c).into();
                         w.cores = cores(c);
                     }
                 }
@@ -218,7 +220,8 @@ impl App {
         ui.add_space(4.0);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            let lib = symbols::all().iter().filter(|d| d.schema == schema);
+            let norm = self.project.norm;
+            let lib = symbols::library(norm, schema);
             let words = self.search.trim().to_string();
             if !words.is_empty() {
                 let l: Vec<_> = lib.filter(|d| symbols::matches(d, &words)).collect();
@@ -230,13 +233,13 @@ impl App {
             if schema {
                 self.templates(ui);
             }
-            let fav: Vec<_> = self.config.favorites.iter().filter_map(|k| symbols::get(k)).filter(|d| d.schema == schema).collect();
+            let fav: Vec<_> = self.config.favorites.iter().filter_map(|k| symbols::get(k)).filter(|d| d.schema == schema && d.used(norm)).collect();
             if !fav.is_empty() {
                 small(ui, "Favoriten");
                 self.cells(ui, &fav);
                 ui.add_space(4.0);
             }
-            let groups = symbols::groups(schema);
+            let groups = symbols::groups(norm, schema);
             if self.group.is_empty() {
                 self.group = groups[0].into();
             }
@@ -250,7 +253,7 @@ impl App {
                     self.group = if open { "-".into() } else { g.into() };
                 }
                 if open {
-                    let l: Vec<_> = symbols::all().iter().filter(|d| d.schema == schema && d.group == g).collect();
+                    let l: Vec<_> = symbols::library(norm, schema).filter(|d| d.group_in(norm) == g).collect();
                     self.cells(ui, &l);
                 }
             }
@@ -265,7 +268,7 @@ impl App {
             if button(ui, "Einspeisung", ACCENT).on_hover_text("Hausanschluss, Zähler, Hauptschalter, Überspannungsschutz").clicked() {
                 self.edit("", paths::add_feed);
             }
-            for t in &TEMPLATES {
+            for t in paths::templates(self.project.norm) {
                 let tip = format!("{} {}, {}", t.guard.1, if t.cable.is_empty() { "ohne Leitung" } else { t.cable }, "Werte bitte prüfen");
                 if button(ui, t.name, TEXT).on_hover_text(tip).clicked() {
                     let n = self.edit("", |p, n| paths::add_path(p, n, t));
@@ -290,11 +293,12 @@ impl App {
                     let fav = self.config.favorites.iter().any(|k| k == d.key);
                     let bg = if on { ACTIVE } else if r.hovered() { CARD_TOP } else { CARD_HI };
                     ui.painter().rect_filled(r.rect, 10.0, bg);
-                    let c = rgb(d.trade.rgb_dark());
+                    let c = self.trade_color(d.trade);
                     let mut area = r.rect.shrink(9.0);
-                    if !d.label.is_empty() {
+                    let label = d.label_in(self.project.norm);
+                    if !label.is_empty() {
                         area.max.y -= 7.0;
-                        ui.painter().text(r.rect.center_bottom() - vec2(0.0, 3.0), Align2::CENTER_BOTTOM, d.label, regular(10.5), c);
+                        ui.painter().text(r.rect.center_bottom() - vec2(0.0, 3.0), Align2::CENTER_BOTTOM, label, regular(10.5), c);
                     }
                     paint::symbol(ui.painter(), area, d, c);
                     if fav {
@@ -311,7 +315,9 @@ impl App {
                         }
                         self.keep_config();
                     }
-                    r.on_hover_text(format!("{}\nRechtsklick: {}", d.name, if fav { "aus Favoriten entfernen" } else { "zu den Favoriten" }));
+                    let norm = self.project.norm;
+                    let name = if norm == Norm::Croatian { format!("{}\n{}", d.title(norm), d.name) } else { d.name.into() };
+                    r.on_hover_text(format!("{name}\nRechtsklick: {}", if fav { "aus Favoriten entfernen" } else { "zu den Favoriten" }));
                 }
             });
         }
@@ -337,7 +343,7 @@ impl App {
         let n = self.sel.len();
         let schema = self.sheet().kind == SheetKind::Schema;
         let name = match &old.data {
-            Data::Symbol(s) => symbols::get(&s.key).map_or("Unbekanntes Symbol", |d| d.name),
+            Data::Symbol(s) => symbols::get(&s.key).map_or("Unbekanntes Symbol", |d| d.title(self.project.norm)),
             Data::Wire(_) => "Leitung",
             Data::Wall { .. } => "Wand",
             Data::Opening { kind: OpeningKind::Door, .. } => "Türe",
@@ -357,7 +363,7 @@ impl App {
                     let m = material::wire_length(self.sheet(), w);
                     ui.label(RichText::new(format!("Länge {m:.1} m mit den Höhen, ohne Zuschlag")).color(DIM));
                 }
-                wire_fields(ui, w, &mut new.trade, schema);
+                wire_fields(ui, w, &mut new.trade, schema, self.project.norm);
             }
             Data::Wall { pts, thick, closed } => {
                 if *closed && pts.len() == 4 {
@@ -520,7 +526,7 @@ impl App {
     fn tool_props(&mut self, ui: &mut Ui) {
         match self.tool {
             Tool::Symbol => {
-                let name = symbols::get(&self.proto.key).map_or("", |d| d.name);
+                let name = symbols::get(&self.proto.key).map_or("", |d| d.title(self.project.norm));
                 title(ui, name, "Gilt für die nächsten Symbole");
                 if self.sheet().kind == SheetKind::Plan {
                     self.placing(ui);
@@ -528,7 +534,7 @@ impl App {
                 symbol_fields(ui, &mut self.proto, &mut self.proto_trade);
             }
             Tool::Array => {
-                let name = symbols::get(&self.proto.key).map_or("", |d| d.name);
+                let name = symbols::get(&self.proto.key).map_or("", |d| d.title(self.project.norm));
                 title(ui, "Verteilen", name);
                 self.placing(ui);
                 self.spread_fields(ui);
@@ -538,7 +544,8 @@ impl App {
             Tool::Wire => {
                 title(ui, "Leitung", "Gilt für die nächsten Leitungen");
                 let schema = self.sheet().kind == SheetKind::Schema;
-                wire_fields(ui, &mut self.wire, &mut self.wire_trade, schema);
+                let norm = self.project.norm;
+                wire_fields(ui, &mut self.wire, &mut self.wire_trade, schema, norm);
             }
             Tool::Wall | Tool::Room => {
                 title(ui, if self.tool == Tool::Wall { "Wand" } else { "Raum" }, "");
@@ -601,7 +608,12 @@ impl App {
     }
 
     fn layers(&mut self, ui: &mut Ui) {
-        title(ui, "Ebenen", "Ausgeblendetes fehlt auch im PDF");
+        title(ui, "Ebenen", "Ausgeblendetes fehlt auch im PDF. Klick aufs Farbfeld ändert die Farbe.");
+        let mut black = self.project.black();
+        if choice(ui, &mut black, &[(false, "Farbig"), (true, "Alles schwarz")]) {
+            self.edit("", |p, _| p.set_black(black));
+        }
+        ui.add_space(6.0);
         for t in Trade::ALL {
             let n = self.sheet().items.iter().filter(|i| i.trade == t).count();
             if n == 0 {
@@ -609,14 +621,22 @@ impl App {
             }
             let mut on = !self.sheet().hidden.contains(&t);
             ui.horizontal(|ui| {
-                if ui.checkbox(&mut on, RichText::new(t.name()).color(rgb(t.rgb_dark()))).changed() {
+                if ui.checkbox(&mut on, RichText::new(t.name())).changed() {
                     self.edit("", |p, n| {
                         let h = &mut p.sheets[n].hidden;
                         if on { h.retain(|x| *x != t) } else { h.push(t) }
                     });
                     self.sel.clear();
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(n.to_string()).size(12.5).color(FAINT)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let c = self.project.color(t, false);
+                    let mut c = [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+                    if ui.color_edit_button_srgb(&mut c).changed() {
+                        let c = 0xFF00_0000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
+                        self.edit("farbe", |p, _| p.colors.insert(t, c));
+                    }
+                    ui.label(RichText::new(n.to_string()).size(12.5).color(FAINT));
+                });
             });
         }
         ui.add_space(12.0);

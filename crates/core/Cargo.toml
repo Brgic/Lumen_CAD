@@ -17,4 +17,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
+serde_json = "1"
 hayro = "0.10"

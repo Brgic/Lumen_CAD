@@ -63,23 +63,24 @@ pub fn wire_length(s: &Sheet, w: &Wire) -> f64 {
 pub fn list(p: &Project, only: Option<usize>, reserve: f64) -> Vec<Row> {
     let mut rows = Vec::new();
     let lib = symbols::all();
+    let word = |t| p.norm.word(t);
     for (n, s) in p.sheets.iter().enumerate().filter(|(n, _)| only.is_none_or(|o| o == *n)) {
         let mut sym: BTreeMap<(usize, String), f64> = BTreeMap::new();
         let mut wires: BTreeMap<(bool, String, Trade), f64> = BTreeMap::new();
         for i in &s.items {
             match &i.data {
-                Data::Symbol(y) if !matches!(y.key.as_str(), "s.pfad" | "s.punkt" | "auf" | "ab" | "durch") => {
+                Data::Symbol(y) if !matches!(y.key.as_str(), "s.pfad" | "s.punkt" | "auf" | "ab" | "durch" | "h.gore" | "h.dolje") => {
                     if let Some(k) = lib.iter().position(|d| d.key == y.key) {
                         // „3“ an einer Steckdose heisst: eine Dreifachsteckdose
-                        let label = if y.count > 1 { format!("{} {}-fach", y.label, y.count).trim().to_string() } else { y.label.clone() };
+                        let label = if y.count > 1 && p.norm == Norm::Croatian { format!("{} ×{}", y.label, y.count).trim().to_string() } else if y.count > 1 { format!("{} {}-fach", y.label, y.count).trim().to_string() } else { y.label.clone() };
                         *sym.entry((k, label)).or_default() += 1.0;
                     }
                 }
                 Data::Wire(w) if s.kind == SheetKind::Plan => {
                     let name = if w.run.duct() {
-                        w.run.name().to_string()
+                        word(w.run.name()).to_string()
                     } else if w.cable.is_empty() {
-                        "Leitung ohne Kabelangabe".to_string()
+                        word("Leitung ohne Kabelangabe").to_string()
                     } else {
                         w.cable.clone()
                     };
@@ -90,19 +91,19 @@ pub fn list(p: &Project, only: Option<usize>, reserve: f64) -> Vec<Row> {
         }
         for ((k, kind), amount) in sym {
             let d = &lib[k];
-            rows.push(Row { sheet: p.sheets[n].name.clone(), group: d.group.into(), name: d.name.into(), kind, amount, unit: "Stk" });
+            rows.push(Row { sheet: p.sheets[n].name.clone(), group: d.group_in(p.norm).into(), name: d.title(p.norm).into(), kind, amount, unit: word("Stk") });
         }
         for ((_, name, trade), m) in wires {
             let amount = (m * (1.0 + reserve / 100.0) * 10.0).ceil() / 10.0;
-            rows.push(Row { sheet: p.sheets[n].name.clone(), group: "Kabel und Kanäle".into(), name, kind: trade.name().into(), amount, unit: "m" });
+            rows.push(Row { sheet: p.sheets[n].name.clone(), group: word("Kabel und Kanäle").into(), name, kind: word(trade.name()).into(), amount, unit: "m" });
         }
     }
     rows
 }
 
 /// CSV für Excel in der Schweiz: Strichpunkt, Dezimalpunkt, UTF-8 mit Kennung.
-pub fn csv(rows: &[Row]) -> String {
-    let mut o = String::from("\u{feff}Blatt;Gruppe;Bezeichnung;Typ;Menge;Einheit\r\n");
+pub fn csv(rows: &[Row], norm: Norm) -> String {
+    let mut o = format!("\u{feff}{}\r\n", norm.word("Blatt;Gruppe;Bezeichnung;Typ;Menge;Einheit"));
     let q = |s: &str| {
         // Zellen, die Excel als Formel läse, werden entschärft
         let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };

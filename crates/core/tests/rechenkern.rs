@@ -28,7 +28,7 @@ fn symbole_sind_eindeutig_und_haben_eine_form() {
         assert!(d.r >= 0.0 && d.r < 5.0, "{}: {}", d.key, d.r);
     }
     assert!(keys.len() > 150);
-    for t in &paths::TEMPLATES {
+    for t in paths::TEMPLATES.iter().chain(&paths::TEMPLATES_HR) {
         for k in [Some(t.guard.0), t.second.map(|s| s.0), Some(t.load.0)].into_iter().flatten().filter(|k| !k.is_empty()) {
             assert!(symbols::get(k).is_some(), "{k} aus {}", t.name);
         }
@@ -87,7 +87,7 @@ fn materialliste_zaehlt_mehrfachdosen_getrennt() {
     let got: Vec<_> = l.iter().map(|r| (r.kind.as_str(), r.amount)).collect();
     assert_eq!(got, [("13", 1.0), ("13 3-fach", 2.0)]);
     let bad = [material::Row { sheet: "=1+1".into(), group: "a;b".into(), name: "x".into(), kind: String::new(), amount: 1.0, unit: "Stk" }];
-    let csv = material::csv(&bad);
+    let csv = material::csv(&bad, Norm::Swiss);
     assert!(csv.contains("'=1+1;\"a;b\";x;;1;Stk"), "{csv}");
 }
 
@@ -174,4 +174,46 @@ fn unbekanntes_symbol_bleibt_sichtbar() {
     p.add(0, Trade::Light, Data::Symbol(Symbol::new("gibt.es.nicht", p2(0.0, 0.0), "", "")));
     assert!(!draw_sheet(&p, 0, Look::default()).prims.is_empty());
     let _ = draw::draw_frame(&p, 0, Look::default());
+}
+
+#[test]
+fn kroatisch_und_zurueck() {
+    lumen_arch_gpu::font::install();
+    for (a, b) in croatia::PAIRS {
+        let (a, b) = (symbols::get(a).expect(a), symbols::get(b).expect(b));
+        assert!(!a.hr && b.hr, "{} {}", a.key, b.key);
+    }
+    for d in symbols::library(Norm::Croatian, false).chain(symbols::library(Norm::Croatian, true)) {
+        assert!(croatia::name(d.key).is_some());
+    }
+    assert!(symbols::all().iter().filter(|d| d.hr).all(|d| croatia::name(d.key).is_some()));
+    assert!(symbols::library(Norm::Swiss, false).all(|d| !d.hr));
+    // Jedes Schweizer Symbol wird getauscht, aufgeteilt oder hat einen kroatischen Namen
+    for d in symbols::library(Norm::Swiss, false).chain(symbols::library(Norm::Swiss, true)) {
+        let known = croatia::name(d.key).is_some() || croatia::PAIRS.iter().any(|p| p.0 == d.key) || croatia::SPLIT.iter().any(|p| p.0 == d.key);
+        assert!(known, "{} ohne kroatische Entsprechung", d.key);
+    }
+    let (p, blobs) = demo::project();
+    let mut q = p.clone();
+    assert!(q.set_norm(Norm::Croatian) > 12);
+    assert!(q.black() && q.set_norm(Norm::Croatian) == 0);
+    let texts: Vec<String> = draw::draw_frame(&q, 0, Look::default()).iter().map(|x| x.text().to_string()).collect();
+    for t in ["Legenda", "Investitor", "šuko utičnica p/ž", "izmjenični prekidač", "Mjerilo"] {
+        assert!(texts.iter().any(|x| x == t), "{t} fehlt: {texts:?}");
+    }
+    assert!(material::list(&q, None, 0.0).iter().any(|r| r.name == "razdjelnik" && r.unit == "kom"));
+    // Leitungen hängen weiter an den Symbolen
+    for i in &q.sheets[0].items {
+        if let Data::Wire(w) = &i.data {
+            let at = |id: Option<u64>| q.sheets[0].item(id.unwrap()).unwrap().symbol().unwrap().at;
+            assert_eq!((w.pts[0], w.pts[w.pts.len() - 1]), (at(w.from), at(w.to)));
+        }
+    }
+    let f = CadFile::read(dxf::export(&q, &blobs, 0).unwrap()).unwrap();
+    assert!(f.scene(None).layers.iter().any(|l| l.name == "E-rasvjeta"));
+    // Alte Projektdateien ohne Norm bleiben schweizerisch
+    let old: Project = serde_json::from_str(r#"{"version":1,"meta":{"title":"a","address":"","client":"","planner":"","drawn":"","number":"","date":""},"sheets":[],"next":1}"#).unwrap();
+    assert_eq!(old.norm, Norm::Swiss);
+    q.set_norm(Norm::Swiss);
+    assert!(q.sheets[0].items.iter().filter_map(Item::symbol).all(|s| !symbols::get(&s.key).unwrap().hr));
 }

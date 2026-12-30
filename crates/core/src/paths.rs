@@ -39,6 +39,30 @@ pub const TEMPLATES: [Template; 16] = [
     t("Reserve", ("s.ls1n", "C13"), "", 0, ("", "")),
 ];
 
+/// Ausgangswerte für Kroatien: Charakteristik B, Steckdosen mit 2.5 mm² und 16 A.
+pub const TEMPLATES_HR: [Template; 16] = [
+    Template { trade: Trade::Light, ..t("Rasvjeta", ("s.fils", "B10 30mA"), "PGP 3x1.5", 3, ("s.leuchte", "")) },
+    t("Utičnice", ("s.fils", "B16 30mA"), "PGP 3x2.5", 3, ("s.steckdose", "šuko")),
+    t("Kuhinja, utičnice", ("s.fils", "B16 30mA"), "PGP 3x2.5", 3, ("s.steckdose", "šuko")),
+    t("Perilica posuđa", ("s.fils", "B16 30mA"), "PGP 3x2.5", 3, ("s.app", "Per. posuđa")),
+    t("Štednjak", ("s.fils3", "B16 30mA"), "PGP 5x2.5", 5, ("s.app", "Štednjak")),
+    t("Pećnica", ("s.fils", "B16 30mA"), "PGP 3x2.5", 3, ("s.app", "Pećnica")),
+    t("Perilica rublja", ("s.fils", "B16 30mA"), "PGP 3x2.5", 3, ("s.app", "Per. rublja")),
+    t("Bojler", ("s.fils", "B16 30mA"), "PGP 3x2.5", 3, ("s.heiz", "")),
+    Template { trade: Trade::Heating, ..t("Dizalica topline", ("s.fils3", "C16 30mA"), "PGP 5x2.5", 5, ("s.app", "DT")) },
+    Template { trade: Trade::Heating, ..t("Regulacija grijanja", ("s.ls1n", "B10"), "PGP 3x1.5", 3, ("s.app", "Regulator")) },
+    t("Klima uređaj", ("s.fils", "C16 30mA"), "PGP 3x2.5", 3, ("s.app", "Klima")),
+    t("Rolete", ("s.ls1n", "B10"), "PGP 4x1.5", 4, ("s.motor1", "")),
+    t("Punionica EV", ("s.fils3", "C16 30mA"), "PGP 5x4", 5, ("s.wallbox", "")),
+    t("FN elektrana", ("s.ls3n", "C20"), "PGP 5x4", 5, ("s.wr", "")),
+    t("Podrazdjelnik", ("s.nh", "35A"), "PP00-Y 5x10", 5, ("s.uv", "R1")),
+    t("Rezerva", ("s.ls1n", "B16"), "", 0, ("", "")),
+];
+
+pub fn templates(n: Norm) -> &'static [Template] {
+    if n == Norm::Croatian { &TEMPLATES_HR } else { &TEMPLATES }
+}
+
 /// Höhe der Sammelschiene über dem Blattrand und Abstand der Pfade.
 const BUS: f64 = 215.0;
 const STEP: f64 = 25.0;
@@ -89,8 +113,9 @@ pub fn add_feed(p: &mut Project, n: usize) {
     let (o, y) = (p.sheets[n].origin, bus(&p.sheets[n]));
     let top = o.y + p.sheets[n].paper_size().1 - 12.0;
     let x = o.x + 105.0;
+    let hr = p.norm == Norm::Croatian;
     // von unten nach oben, solange der Platz reicht
-    let all = [("s.haupt", "63A", "Q1"), ("s.zaehler", "", "P1"), ("s.hak", "HAK 63A", "")];
+    let all = [("s.haupt", if hr { "40A" } else { "63A" }, "Q1"), ("s.zaehler", "", "P1"), ("s.hak", if hr { "GKO" } else { "HAK 63A" }, "")];
     let mut at = y + 10.0;
     for (k, l, m) in all {
         if at + 10.0 > top {
@@ -100,7 +125,7 @@ pub fn add_feed(p: &mut Project, n: usize) {
         at += 20.0;
     }
     rail(p, n, x + 10.0);
-    p.add(n, Trade::Power, sym("s.spd", o.x + 30.0, y - 10.0, "Typ 2", "F0"));
+    p.add(n, Trade::Power, sym("s.spd", o.x + 30.0, y - 10.0, if hr { "Tip 2" } else { "Typ 2" }, "F0"));
     p.add(n, Trade::Power, sym("s.punkt", o.x + 30.0, y, "", ""));
     p.add(n, Trade::Power, sym("s.punkt", x, y, "", ""));
 }

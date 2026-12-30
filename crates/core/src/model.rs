@@ -6,6 +6,21 @@ use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
 
+/// Zeichnungsnorm: Symbole, Farben und Sprache des Ausdrucks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Norm {
+    #[default]
+    Swiss,
+    Croatian,
+}
+
+impl Norm {
+    /// Wort im Ausdruck in der Sprache des Landes.
+    pub fn word(self, t: &'static str) -> &'static str {
+        if self == Norm::Croatian { crate::croatia::word(t) } else { t }
+    }
+}
+
 /// Gewerk: bestimmt Farbe und Ebene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Trade {
@@ -90,10 +105,6 @@ impl Trade {
     }
     pub fn index(self) -> u32 {
         Trade::ALL.iter().position(|t| *t == self).unwrap_or(0) as u32
-    }
-    /// Name der Ebene in der DXF-Datei.
-    pub fn layer(self) -> String {
-        format!("E-{}", self.name())
     }
 }
 
@@ -486,17 +497,83 @@ pub struct Meta {
 pub struct Project {
     pub version: u32,
     pub meta: Meta,
+    #[serde(default)]
+    pub norm: Norm,
+    /// Eigene Farben auf weissem Papier; ohne Eintrag gilt die übliche Farbe des Gewerks.
+    #[serde(default)]
+    pub colors: std::collections::BTreeMap<Trade, u32>,
     pub sheets: Vec<Sheet>,
     pub next: u64,
 }
 
 impl Default for Project {
     fn default() -> Self {
-        Project { version: VERSION, meta: Meta { title: "Neues Projekt".into(), ..Meta::default() }, sheets: vec![Sheet::new("Erdgeschoss", SheetKind::Plan)], next: 1 }
+        Project { version: VERSION, norm: Norm::Swiss, colors: Default::default(), meta: Meta { title: "Neues Projekt".into(), ..Meta::default() }, sheets: vec![Sheet::new("Erdgeschoss", SheetKind::Plan)], next: 1 }
     }
 }
 
+/// Schwarz wie in kroatischen Projekten üblich gedruckt.
+const BLACK: u32 = 0xFF14181A;
+
 impl Project {
+    pub fn color(&self, t: Trade, dark: bool) -> u32 {
+        match self.colors.get(&t) {
+            None if dark => t.rgb_dark(),
+            None => t.rgb(),
+            Some(c) if dark => lighten(*c),
+            Some(c) => *c,
+        }
+    }
+    pub fn black(&self) -> bool {
+        Trade::ALL.iter().all(|t| self.colors.get(t) == Some(&BLACK))
+    }
+    pub fn set_black(&mut self, on: bool) {
+        self.colors = if on { Trade::ALL.map(|t| (t, BLACK)).into() } else { Default::default() };
+    }
+    /// Wechselt die Norm und tauscht Symbole gegen ihr Gegenstück im anderen Land. Liefert, wie viele getauscht sind.
+    pub fn set_norm(&mut self, to: Norm) -> usize {
+        if self.norm == to {
+            return 0;
+        }
+        self.norm = to;
+        self.set_black(to == Norm::Croatian);
+        let hr = to == Norm::Croatian;
+        let mut n = 0;
+        let mut extra = Vec::new();
+        for (at, sheet) in self.sheets.iter_mut().enumerate() {
+            let scale = sheet.scale;
+            for i in &mut sheet.items {
+                let Data::Symbol(s) = &mut i.data else { continue };
+                let split = crate::croatia::SPLIT.iter().find(|p| hr && s.key == p.0);
+                let pair = crate::croatia::PAIRS.iter().find(|p| s.key == if hr { p.0 } else { p.1 });
+                let Some(key) = split.map(|p| p.1).or(pair.map(|p| if hr { p.1 } else { p.0 })) else { continue };
+                if let Some((_, _, second)) = split.filter(|p| !p.2.is_empty()) {
+                    // Zweites Symbol daneben auf derselben Wand
+                    let mut t = s.clone();
+                    t.at = t.at + turn(p2(4.5, 0.0), t.rot) * (t.size * scale);
+                    if *second == "h.suko" {
+                        t.mark.clear();
+                    }
+                    if swap(&mut t, second, scale).is_some() {
+                        extra.push((at, t));
+                    }
+                }
+                let old = crate::symbols::get(&s.key).map(|d| d.trade);
+                if let Some(trade) = swap(s, key, scale) {
+                    if old == Some(i.trade) {
+                        i.trade = trade;
+                    }
+                    n += 1;
+                }
+            }
+        }
+        for (at, s) in extra {
+            let trade = crate::symbols::get(&s.key).map_or(Trade::Power, |d| d.trade);
+            self.add(at, trade, Data::Symbol(s));
+        }
+        self.sheets.iter_mut().for_each(Sheet::relink);
+        n
+    }
     pub fn id(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -520,4 +597,29 @@ impl Project {
         all.sort();
         all.into_iter().enumerate().map(|(n, (_, id))| (id, n + 1)).collect()
     }
+}
+
+/// Hellt dunkle Farben für den dunklen Hintergrund auf.
+fn lighten(c: u32) -> u32 {
+    let part = |s: u32| (c >> s & 255) as f64;
+    let light = (0.3 * part(16) + 0.59 * part(8) + 0.11 * part(0)) / 255.0;
+    let k = (0.75 - light).max(0.0);
+    [16, 8, 0].iter().fold(0xFF00_0000, |o, s| o | ((part(*s) + (240.0 - part(*s)) * k * 1.2).min(255.0) as u32) << s)
+}
+
+/// Tauscht ein Symbol gegen ein anderes und behält eigene Angaben. Liefert dessen Gewerk.
+fn swap(s: &mut Symbol, key: &str, scale: f64) -> Option<Trade> {
+    let (old, new) = (crate::symbols::get(&s.key)?, crate::symbols::get(key)?);
+    // Rücken an der Wand lassen, auch wenn das neue Symbol anders tief ist
+    if old.wall && new.wall {
+        s.at = s.at + turn(p2(0.0, old.bbox.y0 - new.bbox.y0), s.rot) * (s.size * scale);
+    }
+    if s.label == old.label {
+        s.label = new.label.into();
+    }
+    if s.height == old.height {
+        s.height = new.height;
+    }
+    s.key = key.into();
+    Some(new.trade)
 }

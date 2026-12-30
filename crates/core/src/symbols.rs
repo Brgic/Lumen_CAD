@@ -6,7 +6,8 @@
 //! `l x y …` Linienzug · `p` geschlossen · `P` gefüllt · `r x0 y0 x1 y1` Rechteck · `R` gefüllt
 //! `t x y h Text` Text mittig
 
-use crate::model::Trade;
+use crate::croatia;
+use crate::model::{Norm, Trade};
 use lumen_arch_core::geom::{Box2, P2, p2};
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -31,6 +32,8 @@ pub struct Def {
     /// Setzt sich mit dem Rücken an die Wand.
     pub wall: bool,
     pub schema: bool,
+    /// Nur in Kroatien.
+    pub hr: bool,
     /// Abstand, in dem Leitungen vor dem Symbol enden.
     pub r: f64,
     pub shapes: Vec<Shape>,
@@ -89,7 +92,8 @@ fn bounds(shapes: &[Shape]) -> Box2 {
 }
 
 #[derive(Default)]
-struct Lib {
+pub(crate) struct Lib {
+    pub(crate) hr: bool,
     v: Vec<Def>,
     group: &'static str,
     trade: Option<Trade>,
@@ -97,11 +101,11 @@ struct Lib {
 }
 
 impl Lib {
-    fn group(&mut self, name: &'static str, trade: Trade) {
+    pub(crate) fn group(&mut self, name: &'static str, trade: Trade) {
         self.group = name;
         self.trade = Some(trade);
     }
-    fn add(&mut self, key: &'static str, name: &'static str, label: &'static str, h: f64, wall: bool, path: impl AsRef<str>) -> &mut Def {
+    pub(crate) fn add(&mut self, key: &'static str, name: &'static str, label: &'static str, h: f64, wall: bool, path: impl AsRef<str>) -> &mut Def {
         let shapes = parse(path.as_ref());
         let bbox = bounds(&shapes);
         let r = match shapes.first() {
@@ -118,6 +122,7 @@ impl Lib {
             height: (h >= 0.0).then_some(h),
             wall,
             schema: self.schema,
+            hr: self.hr,
             r,
             shapes,
             bbox,
@@ -431,6 +436,7 @@ fn schema(l: &mut Lib) {
 
 static LIB: LazyLock<Vec<Def>> = LazyLock::new(|| {
     let mut l = Lib::default();
+    croatia::plan(&mut l);
     plan(&mut l);
     schema(&mut l);
     l.v
@@ -445,19 +451,59 @@ pub fn get(key: &str) -> Option<&'static Def> {
     KEYS.get(key).map(|i| &LIB[*i])
 }
 
+impl Def {
+    /// Name im Ausdruck und in der Auswahl.
+    pub fn title(&self, n: Norm) -> &'static str {
+        if n == Norm::Croatian { croatia::name(self.key).unwrap_or(self.name) } else { self.name }
+    }
+    /// Vorgabe der Beschriftung, ohne Schweizer Kürzel in Kroatien.
+    pub fn label_in(&self, n: Norm) -> &'static str {
+        match self.label {
+            l if n == Norm::Swiss => l,
+            "13" => "",
+            "T13" => "šuko",
+            "C13" => "B16",
+            "C13 30mA" => "B16 30mA",
+            "Typ 2" => "Tip 2",
+            "HAK" => "GKO",
+            "BMZ" => "VDC",
+            "EMZ" => "PPC",
+            "HPA" => "GIP",
+            l => l,
+        }
+    }
+    pub fn group_in(&self, n: Norm) -> &'static str {
+        n.word(self.group)
+    }
+    /// Gehört zur Auswahl dieser Norm.
+    pub fn used(&self, n: Norm) -> bool {
+        if n == Norm::Croatian { croatia::name(self.key).is_some() } else { !self.hr }
+    }
+}
+
+/// Symbole einer Norm für Plan oder Schema.
+pub fn library(n: Norm, schema: bool) -> impl Iterator<Item = &'static Def> {
+    LIB.iter().filter(move |d| d.schema == schema && d.used(n))
+}
+
 /// Gruppen in der Reihenfolge der Bibliothek.
-pub fn groups(schema: bool) -> Vec<&'static str> {
+pub fn groups(n: Norm, schema: bool) -> Vec<&'static str> {
     let mut v: Vec<&str> = Vec::new();
-    for d in LIB.iter().filter(|d| d.schema == schema) {
-        if !v.contains(&d.group) {
-            v.push(d.group);
+    for d in library(n, schema) {
+        let g = d.group_in(n);
+        if !v.contains(&g) {
+            v.push(g);
         }
     }
     v
 }
 
-/// Suche nach Wörtern in Name, Gruppe und Beschriftung.
+/// Suche nach Wörtern in Name (deutsch und kroatisch), Gruppe und Beschriftung.
 pub fn matches(d: &Def, words: &str) -> bool {
-    let hay = format!("{} {} {} {}", d.name, d.group, d.label, d.key).to_lowercase();
+    let hr = croatia::name(d.key).unwrap_or("");
+    let hay = format!("{} {hr} {} {} {}", d.name, d.group, d.label, d.key).to_lowercase();
+    let plain = |t: &str| t.chars().map(|c| match c { 'č' | 'ć' => 'c', 'š' => 's', 'ž' => 'z', 'đ' => 'd', c => c }).collect::<String>();
+    // auch ohne Häkchen auf einer deutschen Tastatur
+    let hay = format!("{hay} {}", plain(&hay));
     words.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }

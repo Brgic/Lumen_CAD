@@ -113,7 +113,7 @@ impl App {
     }
 
     pub fn look(&self) -> Look {
-        Look { dark: self.dark, client: self.client }
+        Look { dark: self.dark, client: self.client, ..Look::default() }.of(&self.project)
     }
 
     // ------------------------------------------------------------ Fang

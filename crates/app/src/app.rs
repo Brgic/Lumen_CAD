@@ -81,6 +81,8 @@ pub struct Config {
     pub dark: bool,
     pub planner: String,
     pub drawn: String,
+    /// Norm für neue Projekte.
+    pub norm: Norm,
 }
 
 fn data_dir() -> PathBuf {
@@ -353,11 +355,15 @@ impl App {
         }
         let from = if redo { self.redo.pop() } else { self.undo.pop() };
         let Some(p) = from else { return };
+        let norm = self.project.norm;
         let old = std::mem::replace(&mut self.project, p);
         if redo { self.undo.push(old) } else { self.redo.push(old) }
         self.last.0.clear();
         self.touch();
         self.prune();
+        if self.project.norm != norm {
+            self.adapt();
+        }
     }
 
     fn prune(&mut self) {
@@ -459,9 +465,41 @@ impl App {
         }
     }
 
+    pub fn trade_color(&self, t: Trade) -> Color32 {
+        let c = self.project.color(t, true);
+        Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+    }
+
+    /// Vorgaben der Werkzeuge an die Norm des Projekts anpassen.
+    pub fn adapt(&mut self) {
+        let hr = self.project.norm == Norm::Croatian;
+        let key = if hr { "h.suko" } else { "t13" };
+        if let Some(d) = symbols::get(key) {
+            self.proto = Symbol { height: d.height, ..Symbol::new(key, p2(0.0, 0.0), d.label, "") };
+            self.proto_trade = d.trade;
+        }
+        (self.wire.cable, self.wire.cores) = (if hr { "PGP 3x1.5" } else { "TT 3x1.5" }.into(), 3);
+        self.group.clear();
+        self.use_tool(Tool::Select);
+    }
+
+    /// Land umstellen: Symbole, Farben und Sprache des Ausdrucks.
+    pub fn use_norm(&mut self, n: Norm) {
+        if self.project.norm == n {
+            return;
+        }
+        let count = self.edit("", |p, _| p.set_norm(n));
+        self.sel.clear();
+        self.adapt();
+        self.config.norm = n;
+        self.keep_config();
+        let land = if n == Norm::Croatian { "Kroatien" } else { "Schweiz" };
+        self.toast(if count > 0 { format!("{land}: {count} Symbole getauscht. Strg+Z macht es rückgängig.") } else { format!("Symbole und Farben für {land}") });
+    }
+
     pub fn pick(&mut self, key: &str) {
         let Some(d) = symbols::get(key) else { return };
-        self.proto = Symbol { height: d.height, ..Symbol::new(key, p2(0.0, 0.0), d.label, "") };
+        self.proto = Symbol { height: d.height, ..Symbol::new(key, p2(0.0, 0.0), d.label_in(self.project.norm), "") };
         self.proto_trade = d.trade;
         // Beim Verteilen nur das Symbol wechseln
         let keep = self.tool == Tool::Array && !d.schema;
@@ -597,6 +635,7 @@ impl App {
         self.undo.clear();
         self.redo.clear();
         self.home = false;
+        self.adapt();
         self.go(0);
         self.dirty = false;
         self.rev += 1;
@@ -605,6 +644,7 @@ impl App {
 
     fn fresh(&mut self) {
         let mut p = Project::default();
+        p.set_norm(self.config.norm);
         p.meta.date = today();
         p.meta.planner.clone_from(&self.config.planner);
         p.meta.drawn.clone_from(&self.config.drawn);
@@ -621,7 +661,7 @@ impl App {
         match n {
             Next::New => self.fresh(),
             Next::Demo => {
-                let (p, b) = demo::project();
+                let (p, b) = demo::project_for(self.config.norm);
                 self.start(p, b, None);
             }
             Next::Home => {
@@ -800,7 +840,8 @@ impl App {
         let name = format!("{} – Material", self.project.meta.title);
         let Some(to) = self.target("Materialliste speichern", "Tabelle (CSV)", "csv", &name) else { return };
         let rows = material::list(&self.project, (!all).then_some(self.at), self.reserve);
-        self.work(move || put(&to, material::csv(&rows).as_bytes()), Msg::Written);
+        let norm = self.project.norm;
+        self.work(move || put(&to, material::csv(&rows, norm).as_bytes()), Msg::Written);
     }
 
     /// Schreibt laufend eine Sicherung, falls Programm oder Computer abstürzen.
@@ -1091,6 +1132,17 @@ impl App {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let land = if self.project.norm == Norm::Croatian { "Kroatien" } else { "Schweiz" };
+                let b = ui.add(egui::Button::new(RichText::new(land).font(medium(13.0)).color(DIM)).fill(CARD)).on_hover_text("Land für Symbole, Farben und Plankopf");
+                egui::Popup::menu(&b).show(|ui| {
+                    ui.set_min_width(260.0);
+                    if ui.button("Schweiz").clicked() {
+                        self.use_norm(Norm::Swiss);
+                    }
+                    if ui.button("Kroatien: Symbole, Legende und Plankopf").clicked() {
+                        self.use_norm(Norm::Croatian);
+                    }
+                });
                 let s = self.sheet();
                 let plan = s.kind == SheetKind::Plan;
                 let size = if plan { format!("{} · 1:{:.0}", s.paper.name(), s.scale) } else { s.paper.name().to_string() };
@@ -1137,6 +1189,13 @@ impl App {
             if row(ui, icons::EYE, "Beispiel ansehen", "Kleine Wohnung mit Plan und Schema", false).clicked() {
                 self.ask(Next::Demo);
             }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Neue Projekte für").color(FAINT));
+                if crate::dialogs::choice(ui, &mut self.config.norm, &[(Norm::Swiss, "Schweiz"), (Norm::Croatian, "Kroatien")]) {
+                    self.keep_config();
+                }
+            });
             if !self.config.recent.is_empty() {
                 ui.add_space(14.0);
                 ui.label(RichText::new("Zuletzt").font(medium(15.0)).color(TEXT));
