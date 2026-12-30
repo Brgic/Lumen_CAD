@@ -15,7 +15,7 @@ use lumen_cad_core::import::{self, Imported, PdfInfo, Raster};
 use lumen_cad_core::model::*;
 use lumen_cad_core::spread::{MAX, Spread};
 use lumen_cad_core::store::{self, Blobs};
-use lumen_cad_core::{demo, dxf, material, pdf, symbols};
+use lumen_cad_core::{demo, dxf, index, material, pdf, symbols};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -134,6 +134,12 @@ pub struct App {
     pub links: Vec<Option<u64>>,
     pub typed: String,
     pub proto: Symbol,
+    /// Bezeichnungen beim Setzen und Kopieren weiterzählen.
+    pub counting: bool,
+    /// Zuletzt geschriebene Bezeichnung je Symbol.
+    names: std::collections::HashMap<String, String>,
+    /// Apparateliste statt Material zeigen.
+    pub index: bool,
     pub proto_trade: Trade,
     pub seat_rot: f64,
     pub mirror: bool,
@@ -255,6 +261,9 @@ impl App {
             links: Vec::new(),
             typed: String::new(),
             proto: Symbol::new("t13", p2(0.0, 0.0), "13", ""),
+            counting: true,
+            names: Default::default(),
+            index: false,
             proto_trade: Trade::Light,
             seat_rot: 0.0,
             mirror: false,
@@ -399,7 +408,10 @@ impl App {
         if self.sheet().kind == SheetKind::Schema {
             d = p2((d.x / 5.0).round() * 5.0, (d.y / 5.0).round() * 5.0);
         }
+        let counting = self.counting;
         let ids = self.edit("", |p, n| {
+            let kind = p.sheets[n].kind;
+            let mut used = index::used(p, kind, &Default::default());
             let new: std::collections::HashMap<u64, u64> = items.iter().map(|i| (i.id, p.id())).collect();
             for mut i in items {
                 i.id = new[&i.id];
@@ -408,6 +420,11 @@ impl App {
                     // Verbindungen nur zwischen mitkopierten Symbolen behalten
                     w.from = w.from.and_then(|f| new.get(&f).copied());
                     w.to = w.to.and_then(|f| new.get(&f).copied());
+                }
+                if let (true, Data::Symbol(y)) = (counting, &mut i.data) {
+                    let t = index::free(y.tag(kind), &used);
+                    used.insert(t.clone());
+                    *y.tag_mut(kind) = t;
                 }
                 p.sheets[n].items.push(i);
             }
@@ -497,9 +514,30 @@ impl App {
         self.toast(if count > 0 { format!("{land}: {count} Symbole getauscht. Strg+Z macht es rückgängig.") } else { format!("Symbole und Farben für {land}") });
     }
 
+    /// Bezeichnungen für die nächsten `n` Symbole.
+    pub fn next_names(&self, n: usize) -> Vec<String> {
+        let kind = self.sheet().kind;
+        let start = self.proto.tag(kind);
+        if start.is_empty() || !self.counting {
+            return vec![start.into(); n];
+        }
+        let mut used = index::used(&self.project, kind, &Default::default());
+        (0..n)
+            .map(|_| {
+                let t = index::free(start, &used);
+                used.insert(t.clone());
+                t
+            })
+            .collect()
+    }
+
     pub fn pick(&mut self, key: &str) {
         let Some(d) = symbols::get(key) else { return };
-        self.proto = Symbol { height: d.height, ..Symbol::new(key, p2(0.0, 0.0), d.label_in(self.project.norm), "") };
+        let kind = self.sheet().kind;
+        self.names.insert(self.proto.key.clone(), self.proto.tag(kind).into());
+        let name = self.names.get(key).cloned().unwrap_or_default();
+        self.proto = Symbol { height: d.height, name_at: self.proto.name_at, ..Symbol::new(key, p2(0.0, 0.0), d.label_in(self.project.norm), "") };
+        *self.proto.tag_mut(kind) = name;
         self.proto_trade = d.trade;
         // Beim Verteilen nur das Symbol wechseln
         let keep = self.tool == Tool::Array && !d.schema;
@@ -635,6 +673,7 @@ impl App {
         self.undo.clear();
         self.redo.clear();
         self.home = false;
+        self.names.clear();
         self.adapt();
         self.go(0);
         self.dirty = false;
@@ -834,6 +873,14 @@ impl App {
         let (p, b, at) = (self.project.clone(), self.blobs.clone(), self.at);
         self.busy = Some("Schreibe DXF …".into());
         self.work(move || put(&to, &dxf::export(&p, &b, at)?), Msg::Written);
+    }
+
+    pub fn export_index(&mut self, all: bool) {
+        let name = format!("{} – Apparate", self.project.meta.title);
+        let Some(to) = self.target("Apparateliste speichern", "Tabelle (CSV)", "csv", &name) else { return };
+        let rows = index::list(&self.project, (!all).then_some(self.at));
+        let norm = self.project.norm;
+        self.work(move || put(&to, index::csv(&rows, norm).as_bytes()), Msg::Written);
     }
 
     pub fn export_csv(&mut self, all: bool) {
@@ -1066,6 +1113,9 @@ impl App {
                 if ui.button("Materialliste als Tabelle (CSV)").clicked() {
                     self.export_csv(true);
                 }
+                if ui.button("Apparateliste als Tabelle (CSV)").clicked() {
+                    self.export_index(true);
+                }
                 ui.separator();
                 if ui.button("Projekt speichern unter …").clicked() {
                     self.save(true);
@@ -1082,7 +1132,7 @@ impl App {
                         self.dialog = Some(Dialog::About);
                     }
                 });
-                for (s, i, t) in [(Side::Layers, icons::LAYERS, "Ebenen und Grundriss"), (Side::Material, icons::LIST, "Material"), (Side::Props, icons::GEAR, "Eigenschaften")] {
+                for (s, i, t) in [(Side::Layers, icons::LAYERS, "Ebenen und Grundriss"), (Side::Material, icons::LIST, "Material und Apparate"), (Side::Props, icons::GEAR, "Eigenschaften")] {
                     let on = self.side == Some(s);
                     if icon_button(ui, i, t, on).clicked() {
                         self.side = if on { None } else { Some(s) };

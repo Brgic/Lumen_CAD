@@ -463,6 +463,7 @@ pub fn word(t: &'static str) -> &'static str {
         "Leitung ohne Kabelangabe" => "Vod bez oznake kabela",
         "Stk" => "kom",
         "Blatt;Gruppe;Bezeichnung;Typ;Menge;Einheit" => "List;Grupa;Naziv;Tip;Količina;Jedinica",
+        "Bezeichnung;Apparat;Typ;Schaltgruppe;Stromkreis;Höhe m;Blatt" => "Oznaka;Uređaj;Tip;Grupa sklopke;Strujni krug;Visina m;List",
         "Plan" => "Tlocrt",
         "Plankopf" => "Sastavnica",
         t => t,

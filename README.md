@@ -11,6 +11,7 @@
 - Oder selbst zeichnen: Räume mit genauem Innenmass, Wände, Türen, Fenster, Masse, Texte
 - Über 100 Symbole für Licht, Kraft, Apparate, Heizung, Telematik, Sonnerie, Brand- und Einbruchschutz. An Wänden drehen sie sich von selbst richtig.
 - Leuchten verteilen: Raum anpeilen, Rechteck oder Linie wählen, Anzahl oder Raster vorgeben, auf Wunsch gleich verdrahtet
+- Apparate bezeichnen: Namen selbst schreiben (z. B. `L1`), beim Setzen, Verteilen und Kopieren zählt er weiter. Vorhandene lassen sich auswählen und durchnummerieren.
 - Leitungen von Symbol zu Symbol, nach Verlegeart gestrichelt (Decke, Boden, Wand, Hohldecke, Trasse, Kanal). Sie wandern mit, wenn ein Symbol verschoben wird.
 - Bauherrenansicht: ohne Leitungen, mit Namen statt Kürzeln
 
@@ -26,6 +27,7 @@
 - PDF im Massstab, A4 bis A0, mit Plankopf und automatischer Legende
 - DXF: Symbole als Blöcke, jedes Gewerk auf eigener Ebene
 - Materialliste (CSV für Excel) mit Kabellängen samt der senkrechten Stücke und einem Zuschlag
+- Apparateliste (CSV) mit Bezeichnung, Typ, Stromkreis und Höhe; im Programm springt ein Klick zum Apparat
 
 | | |
 |---|---|

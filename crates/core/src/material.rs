@@ -101,14 +101,16 @@ pub fn list(p: &Project, only: Option<usize>, reserve: f64) -> Vec<Row> {
     rows
 }
 
+/// Zelle einer CSV-Datei. Was Excel als Formel läse, wird entschärft.
+pub fn cell(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
+    if s.contains([';', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
+}
+
 /// CSV für Excel in der Schweiz: Strichpunkt, Dezimalpunkt, UTF-8 mit Kennung.
 pub fn csv(rows: &[Row], norm: Norm) -> String {
     let mut o = format!("\u{feff}{}\r\n", norm.word("Blatt;Gruppe;Bezeichnung;Typ;Menge;Einheit"));
-    let q = |s: &str| {
-        // Zellen, die Excel als Formel läse, werden entschärft
-        let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
-        if s.contains([';', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
-    };
+    let q = cell;
     for r in rows {
         let n = if r.unit == "m" { format!("{:.1}", r.amount) } else { format!("{:.0}", r.amount) };
         o += &format!("{};{};{};{};{n};{}\r\n", q(&r.sheet), q(&r.group), q(&r.name), q(&r.kind), r.unit);

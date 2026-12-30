@@ -133,6 +133,10 @@ pub fn project() -> (Project, Blobs) {
     f.put("wlan", 7000.0, 3300.0, 0.0);
     f.put("thermostat", 5000.0, 4500.0, 90.0);
 
+    // Bezeichnungen: Leuchten und Steckdosen durchnummeriert
+    crate::index::number(&mut f.p, 0, &[l1, l2, l3, l4, sp].into(), "L1");
+    crate::index::number(&mut f.p, 0, &[d1, d2, d3, d4, d5].into(), "S1");
+
     f.p.sheets.push(Sheet::new("Schema UV Wohnung", SheetKind::Schema));
     paths::add_feed(&mut f.p, 1);
     for n in [0, 1, 1, 4, 5, 3, 6, 8, 10, 11, 12, 15] {

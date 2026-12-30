@@ -11,7 +11,7 @@ use lumen_cad_core::draw::{metres, room_area};
 use lumen_cad_core::model::*;
 use lumen_cad_core::paths;
 use lumen_cad_core::spread::{How, MAX};
-use lumen_cad_core::{material, symbols};
+use lumen_cad_core::{index, material, symbols};
 
 const CABLES: [&str; 18] = [
     "TT 3x1.5", "TT 4x1.5", "TT 5x1.5", "TT 3x2.5", "TT 5x2.5", "TT 5x4", "TT 5x6", "TT 5x10", "T 3x1.5 in M20", "T 5x1.5 in M20", "T 5x2.5 in M25", "Cat 6A", "Cat 7",
@@ -22,7 +22,6 @@ const CABLES_HR: [&str; 17] = [
     "PGP 3x1.5", "PGP 4x1.5", "PGP 5x1.5", "PGP 3x2.5", "PGP 5x2.5", "PGP 5x4", "PGP 5x6", "NYM-J 3x1.5", "NYM-J 3x2.5", "NYM-J 5x2.5", "PP00-Y 5x10", "PP00-Y 5x16", "UTP Cat 6", "Koaksijalni RG6",
     "Optički kabel", "CS cijev 20 mm", "CS cijev 25 mm",
 ];
-
 
 /// „TT 5x1.5“ → 5 Leiter.
 fn cores(cable: &str) -> u32 {
@@ -81,7 +80,24 @@ fn stepper(ui: &mut Ui, n: &mut u32) {
     }
 }
 
-fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade) {
+/// Zählen beim Setzen: Schalter und Vorschau der nächsten Bezeichnung.
+struct Count<'a> {
+    on: &'a mut bool,
+    next: String,
+}
+
+fn count_fields(ui: &mut Ui, name: &str, c: Option<Count>) {
+    let Some(c) = c.filter(|_| !name.is_empty()) else { return };
+    ui.checkbox(c.on, "Beim Setzen weiterzählen");
+    let t = match (*c.on, name.ends_with(|c: char| c.is_ascii_digit())) {
+        (true, true) => format!("Nächste: {}", c.next),
+        (true, false) => format!("Zum Zählen eine Zahl anhängen, z. B. {name}1"),
+        _ => return,
+    };
+    ui.label(RichText::new(t).size(12.5).color(FAINT));
+}
+
+fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade, count: Option<Count>) {
     let Some(d) = symbols::get(&s.key) else { return };
     if s.key == "s.pfad" {
         ui.label(RichText::new("Zählt von selbst, Blatt für Blatt von links nach rechts.").color(FAINT));
@@ -89,8 +105,16 @@ fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade) {
     }
     if d.schema {
         field(ui, "Bezeichnung (z. B. F1)", &mut s.mark);
+        count_fields(ui, &s.mark, count);
         field(ui, "Wert (z. B. C13)", &mut s.label);
     } else {
+        field(ui, "Bezeichnung (z. B. L1)", &mut s.name);
+        count_fields(ui, &s.name, count);
+        if !s.name.is_empty() {
+            small(ui, "Bezeichnung steht");
+            use lumen_cad_core::model::TagSide as At;
+            choice(ui, &mut s.name_at, &[(At::Auto, "Auto"), (At::Top, "Oben"), (At::Right, "Rechts"), (At::Bottom, "Unten"), (At::Left, "Links")]);
+        }
         field(ui, "Typ", &mut s.label);
         small(ui, "Anzahl im Apparat");
         let mut n = s.count.max(1);
@@ -357,7 +381,7 @@ impl App {
         title(ui, name, &if n > 1 { format!("{n} ausgewählt, Änderungen gelten für alle gleicher Art") } else { String::new() });
         let mut new = old.clone();
         match &mut new.data {
-            Data::Symbol(s) => symbol_fields(ui, s, &mut new.trade),
+            Data::Symbol(s) => symbol_fields(ui, s, &mut new.trade, None),
             Data::Wire(w) => {
                 if !schema {
                     let m = material::wire_length(self.sheet(), w);
@@ -431,6 +455,15 @@ impl App {
         }
         ui.add_space(12.0);
         let symbols = self.sheet().items.iter().filter(|i| i.symbol().is_some() && self.sel.contains(&i.id)).count();
+        // Kleinste Bezeichnung der Auswahl, damit ein zweiter Klick nichts verschiebt
+        let kind = self.sheet().kind;
+        let start = self.sheet().items.iter().filter(|i| self.sel.contains(&i.id)).filter_map(Item::symbol).map(|y| y.tag(kind).to_string()).filter(|t| !t.is_empty()).min_by_key(|t| index::natural(t));
+        if let (true, Some(start)) = (symbols > 1, start)
+            && pill(ui, &format!("Durchnummerieren ab {start}"), vec2(ui.available_width(), 36.0), false).on_hover_text("Reihe für Reihe von oben links").clicked()
+        {
+            let ids = self.sel.iter().copied().collect();
+            self.edit("", |p, n| index::number(p, n, &ids, &start));
+        }
         if symbols > 2 && !schema && pill(ui, "In einer Reihe gleich verteilen", vec2(ui.available_width(), 36.0), false).clicked() {
             self.even_out();
         }
@@ -531,7 +564,8 @@ impl App {
                 if self.sheet().kind == SheetKind::Plan {
                     self.placing(ui);
                 }
-                symbol_fields(ui, &mut self.proto, &mut self.proto_trade);
+                let next = self.next_names(1).remove(0);
+                symbol_fields(ui, &mut self.proto, &mut self.proto_trade, Some(Count { on: &mut self.counting, next }));
             }
             Tool::Array => {
                 let name = symbols::get(&self.proto.key).map_or("", |d| d.title(self.project.norm));
@@ -539,7 +573,9 @@ impl App {
                 self.placing(ui);
                 self.spread_fields(ui);
                 ui.add_space(8.0);
-                egui::CollapsingHeader::new("Symbol").show(ui, |ui| symbol_fields(ui, &mut self.proto, &mut self.proto_trade));
+                let next = self.next_names(1).remove(0);
+                let count = Count { on: &mut self.counting, next };
+                egui::CollapsingHeader::new("Symbol und Bezeichnung").default_open(true).show(ui, |ui| symbol_fields(ui, &mut self.proto, &mut self.proto_trade, Some(count)));
             }
             Tool::Wire => {
                 title(ui, "Leitung", "Gilt für die nächsten Leitungen");
@@ -575,7 +611,58 @@ impl App {
         }
     }
 
+    /// Verzeichnis der bezeichneten Apparate; ein Klick springt hin.
+    fn devices(&mut self, ui: &mut Ui) {
+        title(ui, "Apparate", &format!("Bezeichnungen auf „{}“", self.sheet().name));
+        let rows = index::list(&self.project, Some(self.at));
+        let kind = self.sheet().kind;
+        let bare: Vec<u64> = self.sheet().items.iter().filter(|i| i.symbol().is_some_and(|y| y.key != "s.pfad" && y.tag(kind).trim().is_empty())).map(|i| i.id).collect();
+        if rows.iter().any(|r| r.twice) {
+            ui.add(egui::Label::new(RichText::new("Orange: Bezeichnung kommt mehrfach vor").size(12.5).color(WARN)).wrap());
+        }
+        let mut jump = None;
+        for r in &rows {
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+            let on = self.sel.contains(&r.id);
+            if on || resp.hovered() {
+                ui.painter().rect_filled(rect, 8.0, if on { ACTIVE } else { CARD_HI });
+            }
+            let g = ui.painter().with_clip_rect(rect.shrink2(vec2(8.0, 0.0)).intersect(ui.clip_rect()));
+            let c = if r.twice { WARN } else { ACCENT };
+            let name = g.text(rect.left_top() + vec2(8.0, 4.0), Align2::LEFT_TOP, &r.name, medium(13.5), c);
+            let more: Vec<String> = [r.kind.clone(), if r.circuit.is_empty() { String::new() } else { format!("Stromkreis {}", r.circuit) }].into_iter().filter(|t| !t.is_empty()).collect();
+            g.text(egui::pos2(name.right() + 10.0, rect.top() + 5.0), Align2::LEFT_TOP, more.join(" · "), regular(12.0), FAINT);
+            g.text(rect.left_bottom() + vec2(8.0, -4.0), Align2::LEFT_BOTTOM, &r.what, regular(12.0), if on { ON_ACTIVE } else { DIM });
+            if resp.clicked() {
+                jump = Some(r.id);
+            }
+        }
+        if let Some(id) = jump {
+            self.use_tool(Tool::Select);
+            if let Some(y) = self.sheet().item(id).and_then(Item::symbol) {
+                (self.cam.x, self.cam.y) = (y.at.x, y.at.y);
+            }
+            self.sel = [id].into();
+        }
+        if rows.is_empty() {
+            ui.add(egui::Label::new(RichText::new("Noch nichts bezeichnet. Beim Setzen oder bei einem ausgewählten Apparat rechts unter „Bezeichnung“ eintragen.").color(FAINT)).wrap());
+        }
+        ui.add_space(10.0);
+        if !bare.is_empty() && pill(ui, &format!("{} ohne Bezeichnung auswählen", bare.len()), vec2(ui.available_width(), 36.0), false).clicked() {
+            self.use_tool(Tool::Select);
+            self.sel = bare.into_iter().collect();
+        }
+        if !rows.is_empty() && pill(ui, "Als Tabelle speichern", vec2(ui.available_width(), 38.0), true).clicked() {
+            self.export_index(false);
+        }
+    }
+
     fn material(&mut self, ui: &mut Ui) {
+        choice(ui, &mut self.index, &[(false, "Material"), (true, "Apparate")]);
+        ui.add_space(6.0);
+        if self.index {
+            return self.devices(ui);
+        }
         title(ui, "Material", &format!("Gezählt auf „{}“", self.sheet().name));
         ui.horizontal(|ui| {
             ui.label(RichText::new("Zuschlag auf Kabel").color(FAINT));
@@ -720,7 +807,7 @@ fn transfer(old: &Item, new: &Item, to: &mut Item) {
         ($o:expr, $n:expr, $t:expr, $($f:ident),+) => {{ $( if $o.$f != $n.$f { $t.$f = $n.$f.clone(); } )+ }};
     }
     match (&old.data, &new.data, &mut to.data) {
-        (Data::Symbol(o), Data::Symbol(n), Data::Symbol(t)) => take!(o, n, t, label, count, mark, circuit, height, size),
+        (Data::Symbol(o), Data::Symbol(n), Data::Symbol(t)) => take!(o, n, t, label, count, mark, circuit, height, size, name, name_at),
         (Data::Wire(o), Data::Wire(n), Data::Wire(t)) => {
             take!(o, n, t, cable, cores, circuit, show, run);
             if o.bulge != n.bulge && t.pts.len() == 2 {

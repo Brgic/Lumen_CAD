@@ -5,6 +5,7 @@ pub mod demo;
 pub mod draw;
 pub mod dxf;
 pub mod import;
+pub mod index;
 pub mod material;
 pub mod model;
 pub mod paths;

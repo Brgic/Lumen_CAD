@@ -11,7 +11,7 @@ use lumen_cad_core::arch::snap::{self, Index, SnapType};
 use lumen_cad_core::draw::{self, Look, metres, wall_parts, work_area};
 use lumen_cad_core::model::*;
 use lumen_cad_core::spread::{self, Area};
-use lumen_cad_core::symbols;
+use lumen_cad_core::{index, symbols};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -378,6 +378,7 @@ impl App {
                 let mut y = self.proto.clone();
                 y.at = c.p;
                 y.rot = self.seat_rot;
+                *y.tag_mut(self.sheet().kind) = self.next_names(1).remove(0);
                 let trade = self.proto_trade;
                 self.edit("", |p, n| p.add(n, trade, Data::Symbol(y)));
             }
@@ -522,6 +523,17 @@ impl App {
         })
     }
 
+    /// Bezeichnungen der Verteilung in Leserichtung, auch wenn die Leitung hin und her läuft.
+    fn spot_names(&self, spots: &[(P2, f64)]) -> Vec<String> {
+        let mut names = vec![String::new(); spots.len()];
+        let pts: Vec<P2> = spots.iter().map(|s| s.0).collect();
+        let deg = spots.first().map_or(0.0, |s| s.1 - self.proto.rot);
+        for (i, t) in index::order(&pts, deg, 50.0).into_iter().zip(self.next_names(spots.len())) {
+            names[i] = t;
+        }
+        names
+    }
+
     fn put_array(&mut self, raw: P2) {
         let Some(a) = self.array(raw) else { return };
         self.pts.clear();
@@ -529,10 +541,11 @@ impl App {
         let (proto, trade, chain) = (self.proto.clone(), self.proto_trade, self.chain);
         let (wire, wire_trade) = (Wire { bulge: 0.0, ..self.wire.clone() }, self.wire_trade);
         let count = a.spots.len();
+        let names = self.spot_names(&a.spots);
         self.edit("", |p, n| {
             let mut last: Option<(u64, P2)> = None;
-            for (at, rot) in a.spots {
-                let id = p.add(n, trade, Data::Symbol(Symbol { at, rot, ..proto.clone() }));
+            for ((at, rot), name) in a.spots.into_iter().zip(names) {
+                let id = p.add(n, trade, Data::Symbol(Symbol { at, rot, name, ..proto.clone() }));
                 if let (true, Some((from, q))) = (chain, last) {
                     p.add(n, wire_trade, Data::Wire(Wire { pts: vec![q, at], from: Some(from), to: Some(id), ..wire.clone() }));
                 }
@@ -956,7 +969,11 @@ impl App {
         let c = self.cursor.as_ref();
         let to = c.map_or(raw, |c| c.p);
         Some(match self.tool {
-            Tool::Symbol => (self.proto_trade, Data::Symbol(Symbol { at: to, rot: self.seat_rot, ..self.proto.clone() })),
+            Tool::Symbol => (self.proto_trade, {
+                let mut y = Symbol { at: to, rot: self.seat_rot, ..self.proto.clone() };
+                *y.tag_mut(self.sheet().kind) = self.next_names(1).remove(0);
+                Data::Symbol(y)
+            }),
             Tool::Door | Tool::Window => (Trade::Building, self.opening(raw, reach * 3.0)),
             Tool::Wire if !self.pts.is_empty() => {
                 let mut w = self.wire.clone();
@@ -1029,8 +1046,9 @@ impl App {
                     l.push(l[0]);
                     g.extend(egui::Shape::dashed_line(&l, Stroke::new(1.5, accent), 7.0, 5.0));
                     let mut list: Vec<Prim> = Vec::new();
-                    for (at, rot) in a.spots {
-                        let data = Data::Symbol(Symbol { at, rot, ..self.proto.clone() });
+                    let names = self.spot_names(&a.spots);
+                    for ((at, rot), name) in a.spots.into_iter().zip(names) {
+                        let data = Data::Symbol(Symbol { at, rot, name, ..self.proto.clone() });
                         draw::draw_item(&mut list, &Item { id: 0, trade: self.proto_trade, data }, scale, false, &HashMap::new(), &HashMap::new(), self.look());
                     }
                     paint::prims(g, v, &list, &Ink { scale, dark: self.dark, paper, tint: None, wider: 0.4 });

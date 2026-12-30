@@ -210,9 +210,33 @@ pub struct Symbol {
     /// Montagehöhe in Metern ab Boden.
     #[serde(default)]
     pub height: Option<f64>,
+    /// Eigene Bezeichnung des Apparats, z. B. „L1“. Auf Schemas steht sie in `mark`.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub name_at: TagSide,
+}
+
+/// Seite, auf der die Bezeichnung steht.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TagSide {
+    /// Weg von der Wand, sonst oben.
+    #[default]
+    Auto,
+    Top,
+    Right,
+    Bottom,
+    Left,
 }
 
 impl Symbol {
+    /// Bezeichnung, wie sie auf dieser Art Blatt steht.
+    pub fn tag(&self, kind: SheetKind) -> &str {
+        if kind == SheetKind::Schema { &self.mark } else { &self.name }
+    }
+    pub fn tag_mut(&mut self, kind: SheetKind) -> &mut String {
+        if kind == SheetKind::Schema { &mut self.mark } else { &mut self.name }
+    }
     pub fn new(key: &str, at: P2, label: &str, mark: &str) -> Symbol {
         Symbol {
             key: key.into(),
@@ -225,6 +249,8 @@ impl Symbol {
             mark: mark.into(),
             circuit: String::new(),
             height: None,
+            name: String::new(),
+            name_at: TagSide::Auto,
         }
     }
 }
@@ -550,6 +576,7 @@ impl Project {
                 if let Some((_, _, second)) = split.filter(|p| !p.2.is_empty()) {
                     // Zweites Symbol daneben auf derselben Wand
                     let mut t = s.clone();
+                    t.name.clear();
                     t.at = t.at + turn(p2(4.5, 0.0), t.rot) * (t.size * scale);
                     if *second == "h.suko" {
                         t.mark.clear();

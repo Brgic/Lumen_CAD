@@ -217,3 +217,40 @@ fn kroatisch_und_zurueck() {
     q.set_norm(Norm::Swiss);
     assert!(q.sheets[0].items.iter().filter_map(Item::symbol).all(|s| !symbols::get(&s.key).unwrap().hr));
 }
+
+#[test]
+fn bezeichnungen_zaehlen_weiter() {
+    let used = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<std::collections::HashSet<_>>();
+    assert_eq!(index::free("L1", &used(&["L1", "L2", "L4"])), "L3");
+    assert_eq!(index::free("L09", &used(&["L09"])), "L10");
+    assert_eq!(index::free("1.OG-S9", &used(&["1.OG-S9"])), "1.OG-S10");
+    assert_eq!(index::free("Küche", &used(&["Küche"])), "Küche");
+    assert_eq!(index::free("Žč7", &used(&["Žč7"])), "Žč8");
+    assert_eq!(index::free("", &used(&[])), "");
+
+    // Zwei Reihen, durcheinander gesetzt und leicht versetzt: gezählt wird in Leserichtung
+    let mut p = plan();
+    let ids: Vec<u64> = [(2000.0, 0.0), (0.0, 1000.0), (0.0, 30.0), (2000.0, 1050.0)].iter().map(|(x, y)| put(&mut p, "spot", *x, *y)).collect();
+    let other = put(&mut p, "spot", 9000.0, 0.0);
+    if let Data::Symbol(s) = &mut p.sheets[0].item_mut(other).unwrap().data {
+        s.name = "L2".into();
+    }
+    index::number(&mut p, 0, &ids.iter().copied().collect(), "L");
+    let name = |id: u64| p.sheets[0].item(id).unwrap().symbol().unwrap().name.clone();
+    assert_eq!([1, 3, 2, 0].map(|i| name(ids[i])), ["L1", "L3", "L4", "L5"]);
+    assert_eq!(index::list(&p, None).iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["L1", "L2", "L3", "L4", "L5"]);
+    assert!(index::csv(&index::list(&p, None), Norm::Croatian).contains("Oznaka;"));
+}
+
+#[test]
+fn liste_sortiert_natuerlich_und_meldet_doppelte() {
+    let mut p = plan();
+    for n in ["L10", "L2", "L2", "A1"] {
+        let id = put(&mut p, "spot", 0.0, 0.0);
+        if let Data::Symbol(s) = &mut p.sheets[0].item_mut(id).unwrap().data {
+            s.name = n.into();
+        }
+    }
+    let l = index::list(&p, None);
+    assert_eq!(l.iter().map(|e| (e.name.as_str(), e.twice)).collect::<Vec<_>>(), [("A1", false), ("L2", true), ("L2", true), ("L10", false)]);
+}

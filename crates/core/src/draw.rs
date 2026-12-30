@@ -221,6 +221,22 @@ fn symbol(pen: &mut Pen, id: u64, s: &Symbol, numbers: &HashMap<u64, usize>, loo
     {
         tag(pen, s, p2(0.0, b.y0 - 1.6), 1.4, &format!("h {h:.2}"));
     }
+    if s.name_at == TagSide::Auto {
+        return tag(pen, s, p2(b.center().x, b.y1 + 1.5), 2.0, &s.name);
+    }
+    // Feste Seite, unabhängig von der Drehung
+    let mut r = Box2::EMPTY;
+    for (x, y) in [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)] {
+        r.add(turn(p2(if s.mirror { -x } else { x }, y) * s.size, s.rot));
+    }
+    let (c, gap) = (r.center(), 0.6);
+    let (at, ha) = match s.name_at {
+        TagSide::Right => (p2(r.x1 + gap, c.y), 0.0),
+        TagSide::Left => (p2(r.x0 - gap, c.y), 1.0),
+        TagSide::Bottom => (p2(c.x, r.y0 - gap - 1.0), 0.5),
+        _ => (p2(c.x, r.y1 + gap + 1.0), 0.5),
+    };
+    pen.write(s.at + at * pen.k, 2.0, 0.0, ha, VAlign::Middle, &s.name);
 }
 
 /// Endpunkt am Rand des Symbols statt in dessen Mitte.
