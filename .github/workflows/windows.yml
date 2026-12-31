@@ -73,4 +73,11 @@ jobs:
           cp "$(find fertig -name LumenCAD.exe)" LIZENZEN.txt LICENSE paket/
           (cd paket && zip -9 "../LumenCAD-$TAG-Windows.zip" *)
           sha256sum "LumenCAD-$TAG-Windows.zip" | tee SHA256.txt
-          gh release create "$TAG" "LumenCAD-$TAG-Windows.zip" SHA256.txt --verify-tag --title "Lumen CAD ${TAG#v}" --notes-file "docs/versionen/$TAG.md"
+          notes="docs/versionen/$TAG.md"
+          # Auf der Webseite angelegt: nur Dateien und Text ergänzen
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "LumenCAD-$TAG-Windows.zip" SHA256.txt --clobber
+            gh release edit "$TAG" --title "Lumen CAD ${TAG#v}" --notes-file "$notes"
+          else
+            gh release create "$TAG" "LumenCAD-$TAG-Windows.zip" SHA256.txt --verify-tag --title "Lumen CAD ${TAG#v}" --notes-file "$notes"
+          fi
