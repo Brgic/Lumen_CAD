@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="96" alt="Logo von Lumen CAD"></p>
 <h1 align="center">Lumen CAD</h1>
-<p align="center">Elektroinstallationspläne und Schemas zeichnen, mit in der Schweiz üblichen Symbolen.<br>In Rust, quelloffen, offline, eine einzige .exe ohne Installation.</p>
+<p align="center">Elektroinstallationspläne und Schemas zeichnen, mit Symbolen für die Schweiz und Kroatien.<br>In Rust, quelloffen, offline, eine einzige .exe ohne Installation.</p>
 
 ![Plan mit Schaltern, Leuchten und Leitungen](docs/bilder/zeichnen.png)
 
@@ -38,7 +38,7 @@
 
 ## Starten
 
-`LumenCAD.exe` aus dem letzten Lauf unter [Actions](https://github.com/Brgic/Lumen_CAD/actions) herunterladen (Windows 10 oder 11, 64 Bit). Die Datei ist nicht signiert: Fragt Windows nach, auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken. Zum Kennenlernen „Beispiel ansehen“ wählen.
+Die ZIP-Datei der [neuesten Version](https://github.com/Brgic/Lumen_CAD/releases/latest) herunterladen, entpacken und `LumenCAD.exe` öffnen (Windows 10 oder 11, 64 Bit). Die Datei ist nicht signiert: Fragt Windows nach, auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken. Zum Kennenlernen „Beispiel ansehen“ wählen.
 
 ## Bedienung
 

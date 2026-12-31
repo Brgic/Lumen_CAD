@@ -3,6 +3,7 @@ name: Windows
 on:
   push:
     branches: [main]
+    tags: ['v*']
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
@@ -48,3 +49,28 @@ jobs:
           path: |
             bilder
             beispiel
+
+  # Nur bei einem Versions-Tag wie v0.6.0, und erst wenn alle Prüfungen bestanden sind
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: bauen
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LumenCAD
+          path: fertig
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          grep -qx "version = \"${TAG#v}\"" Cargo.toml
+          mkdir paket
+          cp "$(find fertig -name LumenCAD.exe)" LIZENZEN.txt LICENSE paket/
+          (cd paket && zip -9 "../LumenCAD-$TAG-Windows.zip" *)
+          sha256sum "LumenCAD-$TAG-Windows.zip" | tee SHA256.txt
+          gh release create "$TAG" "LumenCAD-$TAG-Windows.zip" SHA256.txt --verify-tag --title "Lumen CAD ${TAG#v}" --notes-file "docs/versionen/$TAG.md"
