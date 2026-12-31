@@ -81,6 +81,7 @@ fn line(x0: f64, y0: f64, x1: f64, y1: f64, cable: &str, cores: u32) -> Data {
         circuit: String::new(),
         bulge: 0.0,
         show: !cable.is_empty(),
+        text: None,
         from: None,
         to: None,
     })

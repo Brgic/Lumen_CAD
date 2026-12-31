@@ -83,6 +83,8 @@ pub struct Config {
     pub drawn: String,
     /// Norm für neue Projekte.
     pub norm: Norm,
+    /// Zuletzt gewählte Schriftgrössen, für neue Projekte.
+    pub texts: Texts,
 }
 
 fn data_dir() -> PathBuf {
@@ -267,7 +269,7 @@ impl App {
             proto_trade: Trade::Light,
             seat_rot: 0.0,
             mirror: false,
-            wire: Wire { pts: Vec::new(), run: Run::Ceiling, cable: "TT 3x1.5".into(), cores: 3, circuit: String::new(), bulge: 0.0, show: false, from: None, to: None },
+            wire: Wire { pts: Vec::new(), run: Run::Ceiling, cable: "TT 3x1.5".into(), cores: 3, circuit: String::new(), bulge: 0.0, show: false, text: None, from: None, to: None },
             wire_trade: Trade::Light,
             thick: 150.0,
             door: 900.0,
@@ -684,6 +686,7 @@ impl App {
     fn fresh(&mut self) {
         let mut p = Project::default();
         p.set_norm(self.config.norm);
+        p.texts = self.config.texts;
         p.meta.date = today();
         p.meta.planner.clone_from(&self.config.planner);
         p.meta.drawn.clone_from(&self.config.drawn);

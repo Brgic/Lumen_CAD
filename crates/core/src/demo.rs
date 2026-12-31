@@ -30,7 +30,7 @@ impl Flat {
     fn wire(&mut self, a: u64, b: u64, run: Run, cable: &str, cores: u32, bulge: f64) {
         let at = |i| self.p.sheets[0].item(i).and_then(Item::symbol).map(|s| s.at).unwrap_or_default();
         let trade = self.p.sheets[0].item(b).map_or(Trade::Light, |i| i.trade);
-        let w = Wire { pts: vec![at(a), at(b)], run, cable: cable.into(), cores, circuit: String::new(), bulge, show: false, from: Some(a), to: Some(b) };
+        let w = Wire { pts: vec![at(a), at(b)], run, cable: cable.into(), cores, circuit: String::new(), bulge, show: false, text: None, from: Some(a), to: Some(b) };
         self.p.add(0, trade, Data::Wire(w));
     }
 }

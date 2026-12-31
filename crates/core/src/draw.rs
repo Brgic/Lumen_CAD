@@ -18,12 +18,14 @@ pub struct Look {
     pub norm: Norm,
     /// Farben des Projekts, nach Gewerk.
     pub colors: Option<[u32; 12]>,
+    /// Schriftgrössen des Projekts.
+    pub texts: Texts,
 }
 
 impl Look {
     /// Ansicht mit Norm und Farben des Projekts.
     pub fn of(self, p: &Project) -> Look {
-        Look { norm: p.norm, colors: Some(Trade::ALL.map(|t| p.color(t, self.dark))), ..self }
+        Look { norm: p.norm, colors: Some(Trade::ALL.map(|t| p.color(t, self.dark))), texts: p.texts, ..self }
     }
 }
 
@@ -151,12 +153,48 @@ fn upright(deg: f64) -> f64 {
     if d > 90.5 && d < 270.5 { norm(d + 180.0) } else { d }
 }
 
-/// Beschriftung, die an einer Ecke des Symbols steht und sich mit ihm dreht, aber waagrecht bleibt.
-fn tag(pen: &mut Pen, s: &Symbol, local: P2, h: f64, text: &str) {
-    let m = if s.mirror { -1.0 } else { 1.0 };
-    let v = turn(p2(local.x * m, local.y) * s.size, s.rot);
-    let ha = if v.x > 0.6 { 0.0 } else if v.x < -0.6 { 1.0 } else { 0.5 };
-    pen.write(s.at + v * pen.k, h, 0.0, ha, VAlign::Middle, text);
+/// Beschriftungen eines Symbols. Sie drehen sich mit ihm, bleiben aber waagrecht, und weichen
+/// einander aus, wenn sie grösser als üblich sind.
+struct Tags<'a> {
+    s: &'a Symbol,
+    name: f64,
+    circuit: f64,
+    other: f64,
+    used: Vec<Box2>,
+}
+
+impl<'a> Tags<'a> {
+    fn new(s: &'a Symbol, t: Texts) -> Self {
+        let k = |own: Option<u16>, all: u16| own.unwrap_or(all).clamp(20, 600) as f64 / 100.0;
+        Tags { s, name: k(s.texts.name, t.name), circuit: k(s.texts.circuit, t.circuit), other: k(s.texts.other, t.other), used: Vec::new() }
+    }
+
+    /// Text an einer Stelle im Symbol.
+    fn tag(&mut self, pen: &mut Pen, local: P2, h: f64, text: &str) {
+        let s = self.s;
+        let v = turn(p2(if s.mirror { -local.x } else { local.x }, local.y) * s.size, s.rot);
+        let ha = if v.x > 0.6 { 0.0 } else if v.x < -0.6 { 1.0 } else { 0.5 };
+        self.put(pen, v, h, ha, text);
+    }
+
+    /// Text neben dem Symbol; `v` in Papiermillimetern ab dessen Mitte.
+    fn put(&mut self, pen: &mut Pen, mut v: P2, h: f64, ha: f32, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let w = text_width(text) * h;
+        let place = |v: P2| Box2 { x0: v.x - w * ha as f64, y0: v.y - h / 2.0, x1: v.x + w * (1.0 - ha as f64), y1: v.y + h / 2.0 };
+        if [self.name, self.circuit, self.other].iter().any(|k| *k != 1.0) {
+            let up = v.y > 0.5;
+            for _ in 0..6 {
+                let b = place(v);
+                let Some(o) = self.used.iter().find(|o| b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 - 0.01 && o.y0 < b.y1 - 0.01) else { break };
+                v.y = if up { o.y1 + h / 2.0 + 0.2 } else { o.y0 - h / 2.0 - 0.2 };
+            }
+        }
+        self.used.push(place(v));
+        pen.write(self.s.at + v * pen.k, h, 0.0, ha, VAlign::Middle, text);
+    }
 }
 
 fn symbol(pen: &mut Pen, id: u64, s: &Symbol, numbers: &HashMap<u64, usize>, look: Look) {
@@ -191,52 +229,56 @@ fn symbol(pen: &mut Pen, id: u64, s: &Symbol, numbers: &HashMap<u64, usize>, loo
         let n = numbers.get(&id).map_or("–".into(), |n| n.to_string());
         return pen.write(s.at, 2.8 * s.size, 0.0, 0.5, VAlign::Middle, &n);
     }
+    let mut t = Tags::new(s, look.texts);
     if d.schema {
         let x = b.x1 + 1.2;
+        t.tag(pen, p2(x, 2.0), 2.4 * t.name, &s.mark);
         if matches!(s.key.as_str(), "s.app") || d.key.starts_with("n.") {
-            let y = if s.key == "s.app" { 0.0 } else { b.y0 - 2.0 };
-            pen.write(s.at + turn(p2(0.0, y), 0.0) * (pen.k * s.size), 2.2, 0.0, 0.5, VAlign::Middle, &s.label);
+            let y = if s.key == "s.app" { 0.0 } else { b.y0 - 0.9 - 1.1 * t.other };
+            pen.write(s.at + p2(0.0, y) * (pen.k * s.size), 2.2 * t.other, 0.0, 0.5, VAlign::Middle, &s.label);
         } else {
             // Bei gedrehten oder allpoligen Symbolen steht der Text ebenso rechts
-            tag(pen, s, p2(x, -1.2), 2.2, &s.label);
+            t.tag(pen, p2(x, -1.2), 2.2 * t.other, &s.label);
         }
-        tag(pen, s, p2(x, 2.0), 2.4, &s.mark);
         if s.count > 1 {
-            tag(pen, s, p2(x, -4.4), 2.2, &format!("{}×", s.count));
+            t.tag(pen, p2(x, -4.4), 2.2 * t.other, &format!("{}×", s.count));
         }
         return;
     }
-    if s.key == "app" {
-        pen.write(s.at, 1.5 * s.size, 0.0, 0.5, VAlign::Middle, &s.label);
+    // Die Bezeichnung zuerst: Sie behält ihren Platz, die anderen weichen aus
+    let h = 2.0 * t.name;
+    if s.name_at == TagSide::Auto {
+        t.tag(pen, p2(b.center().x, b.y1 + 0.5 + h / 2.0), h, &s.name);
     } else {
-        tag(pen, s, p2(b.x1 + 0.4, b.y1 - 0.7), 1.7, &s.label);
+        // Feste Seite, unabhängig von der Drehung
+        let mut r = Box2::EMPTY;
+        for (x, y) in [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)] {
+            r.add(turn(p2(if s.mirror { -x } else { x }, y) * s.size, s.rot));
+        }
+        let (c, gap) = (r.center(), 0.6);
+        let (at, ha) = match s.name_at {
+            TagSide::Right => (p2(r.x1 + gap, c.y), 0.0),
+            TagSide::Left => (p2(r.x0 - gap, c.y), 1.0),
+            TagSide::Bottom => (p2(c.x, r.y0 - gap - h / 2.0), 0.5),
+            _ => (p2(c.x, r.y1 + gap + h / 2.0), 0.5),
+        };
+        t.put(pen, at, h, ha, &s.name);
     }
+    if s.key == "app" {
+        pen.write(s.at, 1.5 * s.size * t.other, 0.0, 0.5, VAlign::Middle, &s.label);
+    } else {
+        t.tag(pen, p2(b.x1 + 0.4, b.y1 - 0.7), 1.7 * t.other, &s.label);
+    }
+    t.tag(pen, p2(b.x0 - 0.4, b.y1 - 0.7), 1.9 * t.other, &s.mark);
+    t.tag(pen, p2(b.x0 - 0.4, (b.y0 + 0.8).min(b.y1 - 3.0)), 1.5 * t.circuit, &s.circuit);
     if s.count > 1 {
-        tag(pen, s, p2(b.x1 + 0.4, (b.y0 + 0.9).min(b.y1 - 3.0)), 1.7, &s.count.to_string());
+        t.tag(pen, p2(b.x1 + 0.4, (b.y0 + 0.9).min(b.y1 - 3.0)), 1.7 * t.other, &s.count.to_string());
     }
-    tag(pen, s, p2(b.x0 - 0.4, b.y1 - 0.7), 1.9, &s.mark);
-    tag(pen, s, p2(b.x0 - 0.4, (b.y0 + 0.8).min(b.y1 - 3.0)), 1.5, &s.circuit);
     if let Some(h) = s.height
         && d.height.is_none_or(|n| (n - h).abs() > 0.005)
     {
-        tag(pen, s, p2(0.0, b.y0 - 1.6), 1.4, &format!("h {h:.2}"));
+        t.tag(pen, p2(0.0, b.y0 - 0.9 - 0.7 * t.other), 1.4 * t.other, &format!("h {h:.2}"));
     }
-    if s.name_at == TagSide::Auto {
-        return tag(pen, s, p2(b.center().x, b.y1 + 1.5), 2.0, &s.name);
-    }
-    // Feste Seite, unabhängig von der Drehung
-    let mut r = Box2::EMPTY;
-    for (x, y) in [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)] {
-        r.add(turn(p2(if s.mirror { -x } else { x }, y) * s.size, s.rot));
-    }
-    let (c, gap) = (r.center(), 0.6);
-    let (at, ha) = match s.name_at {
-        TagSide::Right => (p2(r.x1 + gap, c.y), 0.0),
-        TagSide::Left => (p2(r.x0 - gap, c.y), 1.0),
-        TagSide::Bottom => (p2(c.x, r.y0 - gap - 1.0), 0.5),
-        _ => (p2(c.x, r.y1 + gap + 1.0), 0.5),
-    };
-    pen.write(s.at + at * pen.k, 2.0, 0.0, ha, VAlign::Middle, &s.name);
 }
 
 /// Endpunkt am Rand des Symbols statt in dessen Mitte.
@@ -257,7 +299,7 @@ pub fn wire_path(w: &Wire) -> Vec<P2> {
     w.pts.clone()
 }
 
-fn wire(pen: &mut Pen, w: &Wire, ends: &HashMap<u64, f64>) {
+fn wire(pen: &mut Pen, w: &Wire, ends: &HashMap<u64, f64>, look: Look) {
     let mut p = wire_path(w);
     let n = p.len();
     if n < 2 {
@@ -301,6 +343,7 @@ fn wire(pen: &mut Pen, w: &Wire, ends: &HashMap<u64, f64>) {
     let long = if w.bulge != 0.0 { 1e9 } else { d.len() / pen.k };
     let deg = d.y.atan2(d.x).to_degrees();
     let (u, up) = (d * (1.0 / d.len()), upright(deg));
+    let h = 1.6 * w.text.unwrap_or(look.texts.circuit).clamp(20, 600) as f64 / 100.0;
     if w.cores > 0 && long > 4.0 {
         // bis fünf Leiter als Striche, sonst ein Strich mit Zahl
         let n = if w.cores <= 5 { w.cores as i32 } else { 1 };
@@ -310,16 +353,16 @@ fn wire(pen: &mut Pen, w: &Wire, ends: &HashMap<u64, f64>) {
             pen.poly([c - t, c + t], false, false, &[]);
         }
         if w.cores > 5 {
-            let q = mid + turn(p2(1.6, -1.8) * pen.k, up);
-            pen.write(q, 1.6, up, 0.0, VAlign::Middle, &w.cores.to_string());
+            let q = mid + turn(p2(1.6, -1.0 - h / 2.0) * pen.k, up);
+            pen.write(q, h, up, 0.0, VAlign::Middle, &w.cores.to_string());
         }
     }
     let mut text = if w.show { w.cable.clone() } else { String::new() };
     if !w.circuit.is_empty() {
         text = if text.is_empty() { format!("({})", w.circuit) } else { format!("{text} ({})", w.circuit) };
     }
-    let q = mid + turn(p2(0.0, 2.3) * pen.k, up);
-    pen.write(q, 1.6, up, 0.5, VAlign::Middle, &text);
+    let q = mid + turn(p2(0.0, 1.5 + h / 2.0) * pen.k, up);
+    pen.write(q, h, up, 0.5, VAlign::Middle, &text);
 }
 
 fn opening(pen: &mut Pen, kind: OpeningKind, at: P2, rot: f64, (w, t): (f64, f64), mirror: bool, flip: bool) {
@@ -433,7 +476,7 @@ pub fn draw_item(out: &mut Vec<Prim>, i: &Item, scale: f64, schema: bool, number
         Data::Symbol(s) => symbol(&mut pen, i.id, s, numbers, look),
         Data::Wire(w) => {
             if !look.client || schema {
-                wire(&mut pen, w, ends)
+                wire(&mut pen, w, ends, look)
             }
         }
         Data::Wall { pts, thick, closed } => {

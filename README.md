@@ -11,6 +11,7 @@
 - Oder selbst zeichnen: Räume mit genauem Innenmass, Wände, Türen, Fenster, Masse, Texte
 - Über 100 Symbole für Licht, Kraft, Apparate, Heizung, Telematik, Sonnerie, Brand- und Einbruchschutz. An Wänden drehen sie sich von selbst richtig.
 - Leuchten verteilen: Raum anpeilen, Rechteck oder Linie wählen, Anzahl oder Raster vorgeben, auf Wunsch gleich verdrahtet
+- Schriftgrösse von Bezeichnung, Stromkreis und Typ einstellbar, fürs ganze Projekt (Ebenen) oder einzeln (Eigenschaften)
 - Apparate bezeichnen: Namen selbst schreiben (z. B. `L1`), beim Setzen, Verteilen und Kopieren zählt er weiter. Vorhandene lassen sich auswählen und durchnummerieren.
 - Leitungen von Symbol zu Symbol, nach Verlegeart gestrichelt (Decke, Boden, Wand, Hohldecke, Trasse, Kanal). Sie wandern mit, wenn ein Symbol verschoben wird.
 - Bauherrenansicht: ohne Leitungen, mit Namen statt Kürzeln

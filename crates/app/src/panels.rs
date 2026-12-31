@@ -97,10 +97,34 @@ fn count_fields(ui: &mut Ui, name: &str, c: Option<Count>) {
     ui.label(RichText::new(t).size(12.5).color(FAINT));
 }
 
-fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade, count: Option<Count>) {
+/// Schriftgrösse in Prozent mit „Für alle“: setzt den Wert des Projekts.
+fn text_size(ui: &mut Ui, name: &str, own: &mut Option<u16>, all: &mut u16) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        ui.label(RichText::new(name).color(DIM));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut v = own.unwrap_or(*all);
+            if percent(ui, &mut v) {
+                *own = (v != *all).then_some(v);
+            }
+            if own.is_some() && ui.add_sized([62.0, 28.0], egui::Button::new(RichText::new("Für alle").size(12.5))).on_hover_text("Diese Grösse im ganzen Projekt verwenden").clicked() {
+                *all = v;
+                *own = None;
+            }
+        });
+    });
+}
+
+fn percent(ui: &mut Ui, v: &mut u16) -> bool {
+    ui.add_sized([62.0, 28.0], egui::DragValue::new(v).range(50..=400).speed(1.0).suffix(" %")).on_hover_text("Ziehen oder anklicken und eintippen").changed()
+}
+
+fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade, count: Option<Count>, texts: &mut Texts) {
     let Some(d) = symbols::get(&s.key) else { return };
     if s.key == "s.pfad" {
         ui.label(RichText::new("Zählt von selbst, Blatt für Blatt von links nach rechts.").color(FAINT));
+        small(ui, "Grösse");
+        choice(ui, &mut s.size, &[(1.0, "100 %"), (1.25, "125 %"), (1.5, "150 %"), (2.0, "200 %")]);
         return;
     }
     if d.schema {
@@ -143,10 +167,16 @@ fn symbol_fields(ui: &mut Ui, s: &mut Symbol, trade: &mut Trade, count: Option<C
     }
     small(ui, "Grösse");
     choice(ui, &mut s.size, &[(0.75, "75 %"), (1.0, "100 %"), (1.5, "150 %"), (2.0, "200 %")]);
+    small(ui, "Schriftgrösse");
+    text_size(ui, "Bezeichnung", &mut s.texts.name, &mut texts.name);
+    if !d.schema {
+        text_size(ui, "Stromkreis", &mut s.texts.circuit, &mut texts.circuit);
+    }
+    text_size(ui, if d.schema { "Wert" } else { "Typ, Schaltgruppe" }, &mut s.texts.other, &mut texts.other);
     trade_box(ui, trade);
 }
 
-fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool, norm: Norm) {
+fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool, norm: Norm, texts: &mut Texts) {
     small(ui, "Kabel oder Rohr");
     ui.horizontal(|ui| {
         let room = ui.available_width() - 34.0 - ui.spacing().item_spacing.x;
@@ -172,6 +202,8 @@ fn wire_fields(ui: &mut Ui, w: &mut Wire, trade: &mut Trade, schema: bool, norm:
         ui.add(egui::DragValue::new(&mut w.cores).range(0..=60).speed(0.1));
     });
     field(ui, "Stromkreis", &mut w.circuit);
+    small(ui, "Schriftgrösse");
+    text_size(ui, "Stromkreis, Kabel", &mut w.text, &mut texts.circuit);
     if !schema {
         small(ui, "Verlegung");
         egui::ComboBox::from_id_salt("verlegung").width(ui.available_width()).selected_text(w.run.name()).show_ui(ui, |ui| {
@@ -380,14 +412,15 @@ impl App {
         };
         title(ui, name, &if n > 1 { format!("{n} ausgewählt, Änderungen gelten für alle gleicher Art") } else { String::new() });
         let mut new = old.clone();
+        let mut texts = self.project.texts;
         match &mut new.data {
-            Data::Symbol(s) => symbol_fields(ui, s, &mut new.trade, None),
+            Data::Symbol(s) => symbol_fields(ui, s, &mut new.trade, None, &mut texts),
             Data::Wire(w) => {
                 if !schema {
                     let m = material::wire_length(self.sheet(), w);
                     ui.label(RichText::new(format!("Länge {m:.1} m mit den Höhen, ohne Zuschlag")).color(DIM));
                 }
-                wire_fields(ui, w, &mut new.trade, schema, self.project.norm);
+                wire_fields(ui, w, &mut new.trade, schema, self.project.norm, &mut texts);
             }
             Data::Wall { pts, thick, closed } => {
                 if *closed && pts.len() == 4 {
@@ -445,7 +478,9 @@ impl App {
                 trade_box(ui, &mut new.trade);
             }
         }
-        if new != old {
+        if texts != self.project.texts {
+            self.use_texts(texts);
+        } else if new != old {
             let sel = self.sel.clone();
             self.edit(&format!("felder {first}"), |p, n| {
                 for i in p.sheets[n].items.iter_mut().filter(|i| sel.contains(&i.id)) {
@@ -556,7 +591,15 @@ impl App {
         }
     }
 
+    /// Schriftgrösse für das ganze Projekt, auch für Objekte mit eigener.
+    fn use_texts(&mut self, t: Texts) {
+        self.config.texts = t;
+        self.keep_config();
+        self.edit("", |p, _| p.set_texts(t));
+    }
+
     fn tool_props(&mut self, ui: &mut Ui) {
+        let mut texts = self.project.texts;
         match self.tool {
             Tool::Symbol => {
                 let name = symbols::get(&self.proto.key).map_or("", |d| d.title(self.project.norm));
@@ -565,7 +608,7 @@ impl App {
                     self.placing(ui);
                 }
                 let next = self.next_names(1).remove(0);
-                symbol_fields(ui, &mut self.proto, &mut self.proto_trade, Some(Count { on: &mut self.counting, next }));
+                symbol_fields(ui, &mut self.proto, &mut self.proto_trade, Some(Count { on: &mut self.counting, next }), &mut texts);
             }
             Tool::Array => {
                 let name = symbols::get(&self.proto.key).map_or("", |d| d.title(self.project.norm));
@@ -575,13 +618,13 @@ impl App {
                 ui.add_space(8.0);
                 let next = self.next_names(1).remove(0);
                 let count = Count { on: &mut self.counting, next };
-                egui::CollapsingHeader::new("Symbol und Bezeichnung").default_open(true).show(ui, |ui| symbol_fields(ui, &mut self.proto, &mut self.proto_trade, Some(count)));
+                egui::CollapsingHeader::new("Symbol und Bezeichnung").default_open(true).show(ui, |ui| symbol_fields(ui, &mut self.proto, &mut self.proto_trade, Some(count), &mut texts));
             }
             Tool::Wire => {
                 title(ui, "Leitung", "Gilt für die nächsten Leitungen");
                 let schema = self.sheet().kind == SheetKind::Schema;
                 let norm = self.project.norm;
-                wire_fields(ui, &mut self.wire, &mut self.wire_trade, schema, norm);
+                wire_fields(ui, &mut self.wire, &mut self.wire_trade, schema, norm, &mut texts);
             }
             Tool::Wall | Tool::Room => {
                 title(ui, if self.tool == Tool::Wall { "Wand" } else { "Raum" }, "");
@@ -608,6 +651,9 @@ impl App {
                     });
                 }
             }
+        }
+        if texts != self.project.texts {
+            self.use_texts(texts);
         }
     }
 
@@ -726,6 +772,24 @@ impl App {
                 });
             });
         }
+        ui.add_space(10.0);
+        title(ui, "Schriftgrösse", "Für das ganze Projekt. Einzelne Symbole und Leitungen lassen sich in den Eigenschaften anpassen.");
+        let mut t = self.project.texts;
+        let mut changed = false;
+        for (name, v) in [("Bezeichnung der Apparate", &mut t.name), ("Stromkreis, Kabel", &mut t.circuit), ("Typ, Schaltgruppe, Wert", &mut t.other)] {
+            ui.horizontal(|ui| {
+                ui.set_min_height(28.0);
+        ui.label(RichText::new(name).color(DIM));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| changed |= percent(ui, v));
+            });
+        }
+        if t != Texts::default() && pill(ui, "Zurück auf 100 %", vec2(ui.available_width(), 34.0), false).clicked() {
+            self.use_texts(Texts::default());
+        } else if changed {
+            self.config.texts = t;
+            self.keep_config();
+            self.edit("schrift", |p, _| p.texts = t);
+        }
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(6.0);
@@ -807,9 +871,9 @@ fn transfer(old: &Item, new: &Item, to: &mut Item) {
         ($o:expr, $n:expr, $t:expr, $($f:ident),+) => {{ $( if $o.$f != $n.$f { $t.$f = $n.$f.clone(); } )+ }};
     }
     match (&old.data, &new.data, &mut to.data) {
-        (Data::Symbol(o), Data::Symbol(n), Data::Symbol(t)) => take!(o, n, t, label, count, mark, circuit, height, size, name, name_at),
+        (Data::Symbol(o), Data::Symbol(n), Data::Symbol(t)) => take!(o, n, t, label, count, mark, circuit, height, size, name, name_at, texts),
         (Data::Wire(o), Data::Wire(n), Data::Wire(t)) => {
-            take!(o, n, t, cable, cores, circuit, show, run);
+            take!(o, n, t, cable, cores, circuit, show, run, text);
             if o.bulge != n.bulge && t.pts.len() == 2 {
                 t.bulge = n.bulge;
             }

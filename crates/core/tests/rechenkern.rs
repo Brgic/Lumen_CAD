@@ -16,7 +16,7 @@ fn put(p: &mut Project, key: &str, x: f64, y: f64) -> u64 {
 
 fn wire(p: &mut Project, a: u64, b: u64, run: Run) -> Wire {
     let at = |i| p.sheets[0].item(i).unwrap().symbol().unwrap().at;
-    Wire { pts: vec![at(a), at(b)], run, cable: "TT 3x1.5".into(), cores: 3, circuit: String::new(), bulge: 0.0, show: false, from: Some(a), to: Some(b) }
+    Wire { pts: vec![at(a), at(b)], run, cable: "TT 3x1.5".into(), cores: 3, circuit: String::new(), bulge: 0.0, show: false, text: None, from: Some(a), to: Some(b) }
 }
 
 #[test]
@@ -253,4 +253,33 @@ fn liste_sortiert_natuerlich_und_meldet_doppelte() {
     }
     let l = index::list(&p, None);
     assert_eq!(l.iter().map(|e| (e.name.as_str(), e.twice)).collect::<Vec<_>>(), [("A1", false), ("L2", true), ("L2", true), ("L10", false)]);
+}
+
+#[test]
+fn schriftgroessen_gelten_und_weichen_aus() {
+    let mut p = plan();
+    let id = put(&mut p, "t13", 0.0, 0.0);
+    if let Data::Symbol(s) = &mut p.sheets[0].item_mut(id).unwrap().data {
+        (s.name, s.mark, s.circuit) = ("S1".into(), "a".into(), "12".into());
+    }
+    let texts = |p: &Project| -> Vec<(String, f64, f64)> {
+        let d = draw::draw_sheet(p, 0, draw::Look::default());
+        let k = p.sheets[0].scale;
+        d.prims.iter().filter_map(|q| q.text.as_ref().map(|t| (t.to_string(), q.pts[0].y / k, q.pts[1].len() / k))).filter(|t| ["S1", "a", "12"].contains(&t.0.as_str())).collect()
+    };
+    let height = |p: &Project, n: &str| texts(p).iter().find(|t| t.0 == n).unwrap().2;
+    assert!((height(&p, "S1") - 2.0).abs() < 1e-9 && (height(&p, "12") - 1.5).abs() < 1e-9);
+    p.texts = Texts { name: 150, circuit: 300, other: 200 };
+    assert!((height(&p, "S1") - 3.0).abs() < 1e-9 && (height(&p, "12") - 4.5).abs() < 1e-9);
+    // Schaltgruppe und Stromkreis stehen untereinander und dürfen sich nicht berühren
+    let t = texts(&p);
+    let (a, c) = (t.iter().find(|t| t.0 == "a").unwrap(), t.iter().find(|t| t.0 == "12").unwrap());
+    assert!((a.1 - c.1).abs() >= (a.2 + c.2) / 2.0, "{a:?} {c:?}");
+    // Eigene Grösse geht vor, „für alle“ hebt sie auf
+    if let Data::Symbol(s) = &mut p.sheets[0].item_mut(id).unwrap().data {
+        s.texts.name = Some(50);
+    }
+    assert!((height(&p, "S1") - 1.0).abs() < 1e-9);
+    p.set_texts(Texts { name: 200, ..p.texts });
+    assert!((height(&p, "S1") - 4.0).abs() < 1e-9);
 }

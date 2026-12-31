@@ -215,6 +215,35 @@ pub struct Symbol {
     pub name: String,
     #[serde(default)]
     pub name_at: TagSide,
+    #[serde(default)]
+    pub texts: OwnTexts,
+}
+
+/// Schriftgrössen der Beschriftungen in Prozent der üblichen Grösse, für das ganze Projekt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Texts {
+    /// Bezeichnung des Apparats.
+    pub name: u16,
+    /// Stromkreis, auch an Leitungen samt Kabel.
+    pub circuit: u16,
+    /// Typ, Schaltgruppe, Anzahl und Höhe.
+    pub other: u16,
+}
+
+impl Default for Texts {
+    fn default() -> Self {
+        Texts { name: 100, circuit: 100, other: 100 }
+    }
+}
+
+/// Eigene Grössen eines Symbols; None = wie im Projekt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnTexts {
+    pub name: Option<u16>,
+    pub circuit: Option<u16>,
+    pub other: Option<u16>,
 }
 
 /// Seite, auf der die Bezeichnung steht.
@@ -251,6 +280,7 @@ impl Symbol {
             height: None,
             name: String::new(),
             name_at: TagSide::Auto,
+            texts: OwnTexts::default(),
         }
     }
 }
@@ -277,6 +307,9 @@ pub struct Wire {
     /// Kabel an der Leitung anschreiben.
     #[serde(default)]
     pub show: bool,
+    /// Eigene Schriftgrösse in Prozent; None = wie im Projekt.
+    #[serde(default)]
+    pub text: Option<u16>,
     /// Symbole an den Enden; die Leitung wandert mit.
     #[serde(default)]
     pub from: Option<u64>,
@@ -528,13 +561,15 @@ pub struct Project {
     /// Eigene Farben auf weissem Papier; ohne Eintrag gilt die übliche Farbe des Gewerks.
     #[serde(default)]
     pub colors: std::collections::BTreeMap<Trade, u32>,
+    #[serde(default)]
+    pub texts: Texts,
     pub sheets: Vec<Sheet>,
     pub next: u64,
 }
 
 impl Default for Project {
     fn default() -> Self {
-        Project { version: VERSION, norm: Norm::Swiss, colors: Default::default(), meta: Meta { title: "Neues Projekt".into(), ..Meta::default() }, sheets: vec![Sheet::new("Erdgeschoss", SheetKind::Plan)], next: 1 }
+        Project { version: VERSION, norm: Norm::Swiss, colors: Default::default(), texts: Texts::default(), meta: Meta { title: "Neues Projekt".into(), ..Meta::default() }, sheets: vec![Sheet::new("Erdgeschoss", SheetKind::Plan)], next: 1 }
     }
 }
 
@@ -542,6 +577,27 @@ impl Default for Project {
 const BLACK: u32 = 0xFF14181A;
 
 impl Project {
+    /// Neue Grössen für alle: Was sich ändert, gilt auch, wo vorher eine eigene Grösse stand.
+    pub fn set_texts(&mut self, to: Texts) {
+        let old = std::mem::replace(&mut self.texts, to);
+        for i in self.sheets.iter_mut().flat_map(|s| &mut s.items) {
+            match &mut i.data {
+                Data::Symbol(y) => {
+                    if old.name != to.name {
+                        y.texts.name = None;
+                    }
+                    if old.circuit != to.circuit {
+                        y.texts.circuit = None;
+                    }
+                    if old.other != to.other {
+                        y.texts.other = None;
+                    }
+                }
+                Data::Wire(w) if old.circuit != to.circuit => w.text = None,
+                _ => {}
+            }
+        }
+    }
     pub fn color(&self, t: Trade, dark: bool) -> u32 {
         match self.colors.get(&t) {
             None if dark => t.rgb_dark(),
