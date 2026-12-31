@@ -21,12 +21,12 @@ fn main() {
     for (norm, schema, file) in [(Norm::Swiss, false, "Symbole-Plan.pdf"), (Norm::Swiss, true, "Symbole-Schema.pdf"), (Norm::Croatian, false, "Symbole-Kroatien.pdf")] {
         let mut q = Project { norm, ..Project::default() };
         q.set_black(norm == Norm::Croatian);
-        q.sheets[0] = Sheet { paper: Paper::A2, ..Sheet::new("Symbole", SheetKind::Schema) };
-        let (dx, dy, cols) = if schema { (42.0, 34.0, 13) } else { (22.0, 22.0, 25) };
+        q.sheets[0] = Sheet { paper: if schema { Paper::A2 } else { Paper::A3 }, ..Sheet::new("Symbole", SheetKind::Schema) };
+        let (dx, dy, cols) = if schema { (42.0, 34.0, 13) } else { (22.0, 21.0, 17) };
         for (i, d) in symbols::library(norm, schema).enumerate() {
-            let at = p2(28.0 + (i % cols) as f64 * dx, 392.0 - (i / cols) as f64 * dy);
+            let at = p2(28.0 + (i % cols) as f64 * dx, if schema { 392.0 } else { 276.0 } - (i / cols) as f64 * dy);
             q.add(0, d.trade, Data::Symbol(Symbol { height: d.height, ..Symbol::new(d.key, at, d.label_in(norm), "") }));
-            let text = d.title(norm).chars().take(24).collect();
+            let text = d.title(norm).chars().take(30).collect();
             q.add(0, Trade::Note, Data::Text { at: at - p2(0.0, if schema { 14.0 } else { 6.5 }), rot: 0.0, height: 1.2, align: Align::Center, text });
         }
         put(file, pdf::export(&q, &b, &[0], false).unwrap());

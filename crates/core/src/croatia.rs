@@ -27,12 +27,17 @@ pub(crate) fn plan(l: &mut Lib) {
     l.add("h.tropoln", "Steckdose 3-phasig AP", "", 1.1, true, cat(&[CUP, THREE, SURFACE]));
     l.add("h.cee16", "Steckdose CEE 16 A", "CEE16", 1.1, true, cat(&[CUP, THREE, SURFACE]));
     l.add("h.cee32", "Steckdose CEE 32 A", "CEE32", 1.1, true, cat(&[CUP, THREE, SURFACE]));
+    l.add("h.ut0", "Steckdose ohne Schutzkontakt", "", 0.3, true, "l 0 0 0 1.1; a 0 2.4 1.3 180 360");
     l.add("h.izvod", "Anschluss allgemein", "", 0.3, false, "c 0 0 .6; l .6 0 3.4 0; C 3.4 0 .2; l -.6 0 -.9 .35 -1.3 .35 -1.7 -.35 -2.1 -.35 -2.5 0 -3.1 0");
 
     l.group("Prekidači i tipkala", Light);
     l.add("h.prek", "Schalter einfach UP", "", 1.1, true, cat(&[O, UP]));
+    // Zweiter Haken wie beim Storenschalter, darum mit Text
+    l.add("h.prek2", "Schalter 2-polig", "2p", 1.1, true, cat(&[O, UP, "l .98 2.12 1.53 1.87"]));
+    l.add("h.prek3", "Schalter 3-polig", "3p", 1.1, true, cat(&[O, UP, "l .98 2.12 1.53 1.87; l .76 1.64 1.31 1.39"]));
     l.add("h.serij", "Serieschalter", "", 1.1, true, cat(&[O, UP, UP_L]));
     l.add("h.izmj", "Wechselschalter", "", 1.1, true, cat(&[O, UP, DOWN])).bbox.y0 = -0.6;
+    l.add("h.grup", "Gruppenschalter", "", 1.1, true, cat(&[O, UP, "l -.25 .54 -1.2 2.6 -.65 2.85"]));
     l.add("h.kriz", "Kreuzschalter", "", 1.1, true, cat(&[O, UP, UP_L, DOWN, DOWN_R])).bbox.y0 = -0.6;
     l.add("h.rolet", "Storenschalter", "", 1.1, true, cat(&[O, UP, "l .98 2.12 1.53 1.87"]));
     l.add("h.tipk", "Taster allgemein", "", 1.1, true, "c 0 0 1.25; c 0 0 .35");
@@ -50,6 +55,7 @@ pub(crate) fn plan(l: &mut Lib) {
     l.add("h.stub", "Leuchte Treppenhaus", "", -1.0, false, "c 0 0 1.4; c 0 0 1.25; c 0 0 1.1; c 0 0 .95; l -1.4 .3 1.4 .3; l -1.4 -.3 1.4 -.3; l .3 -.95 .3 .95; l -.3 -.95 -.3 .95");
     l.add("h.wc", "Leuchte WC", "", 2.0, false, "a -1.15 0 1.25 40 320; a 1.15 0 1.25 -140 140; l -.19 .8 .19 .8; l -.19 -.8 .19 -.8; C -1.15 0 .75; C 1.15 0 .75").r = 0.0;
     l.add("h.garaza", "Leuchte Garage IP65", "", -1.0, false, "r -7.5 -.9 7.5 .9; l -7 .3 7 .3; l -7 -.3 7 -.3; R -7.5 -.9 -7 .9; R 7 -.9 7.5 .9").r = 0.0;
+    l.add("h.fluo", "Leuchte für Leuchtstoffröhre", "", -1.0, false, "l -2.4 .8 2.4 .8; l -2.4 -.8 2.4 -.8; a 2.4 0 .8 -90 90; a -2.4 0 .8 90 270; l -2.6 -.45 -1.7 .45; l -2.6 .45 -1.7 -.45");
     l.add("h.panik", "Notleuchte", "", 2.2, false, "r -1.8 -.55 1.8 .55; l -1.4 0 1.4 0").trade = Emergency;
 
     l.group("Razdjelnici i kutije", Power);
@@ -58,6 +64,16 @@ pub(crate) fn plan(l: &mut Lib) {
     l.add("h.gore", "Leitung nach oben", "", -1.0, false, "c 0 0 .3; l -1.9 -2.2 1.5 1.75; P 2.1 2.45 .95 1.6 1.6 1.05").trade = Light;
     l.add("h.dolje", "Leitung nach unten", "", -1.0, false, "c 0 0 .3; l 1.9 2.2 -1.5 -1.75; P -2.1 -2.45 -.95 -1.6 -1.6 -1.05").trade = Light;
     l.add("h.vent", "Abluftventilator", "", 2.2, false, "c 0 0 1.6; l -.55 .6 0 -.6 .55 .6");
+
+    let ticks: String = (0..7).map(|i| -3.0 + i as f64).map(|x| format!("l {x} 1.4 {x} 2.1;")).collect();
+    l.add("h.glraz", "Hauptverteiler", "GRO", 1.5, true, format!("R -3.5 0 3.5 1.4; {ticks}")).r = 0.0;
+    l.add("h.katraz", "Etagenverteiler", "", 1.5, true, format!("r -3.5 0 3.5 1.4; P -3.5 0 3.5 1.4 3.5 0; {ticks}")).r = 0.0;
+    l.add("h.oklraz", "Verteiler gekapselt", "", 1.5, true, format!("r -3.5 0 3.5 1.4; {ticks}")).r = 0.0;
+    l.add("h.kpo", "Hausanschlusskasten", "KPO", 1.0, true, "r -1.6 0 1.6 2.8; l 0 0 0 3.6").r = 0.0;
+    l.add("h.osig", "Sicherung", "", 1.5, false, "r -.55 -1.4 .55 1.4; l 0 -2.2 0 2.2").r = 0.0;
+    l.add("h.osig3", "Sicherung 3-phasig", "", 1.5, false, "r -.55 -1.4 .55 1.4; l 0 -2.2 0 2.2; l -1.1 .4 1.1 .4; l -1.1 0 1.1 0; l -1.1 -.4 1.1 -.4").r = 0.0;
+    l.add("h.stubaut", "Treppenlichtautomat", "", 1.5, true, "r -1.4 0 1.4 2.8; t 0 1.4 1.7 t; l 0 2.8 0 3.6").trade = Light;
+    l.add("h.uvod", "Kabelendverschluss", "", -1.0, false, "l 0 -2 0 2; P -.7 .35 .7 .35 .61 0 .35 -.26 0 -.35 -.35 -.26 -.61 0").r = 0.0;
 
     l.group("Telekomunikacije i TV", Telecom);
     l.add("h.rj45", "Netzwerkdose RJ45", "", 0.3, true, "r -1.2 0 1.2 2.4; t 0 1.2 1.3 L").r = 0.0;
@@ -77,10 +93,28 @@ pub(crate) fn plan(l: &mut Lib) {
     l.add("h.tkr", "Telefonverteiler", "", 1.5, true, "r -2.7 0 2.7 1.7; t 0 .85 1.1 TK").r = 0.0;
     l.add("h.rtvr", "TV-Verteiler", "RTV", 1.5, true, "r -3.5 0 3.5 1.4; P -3.5 0 3.5 1.4 -3.5 1.4").r = 0.0;
 
+    l.add("h.telap", "Telefonapparat", "", 1.1, true, "r -1.3 0 1.3 2.6; t 0 1.3 1.6 T").r = 0.0;
+    l.add("h.telc", "Telefonzentrale", "", 1.5, true, "r -2.2 0 2.2 1.9; t 0 .95 1.2 TkC").r = 0.0;
+    for (k, n, h, p) in [
+        ("h.antkraj", "Antennendose Enddose", 0.3, "c 0 .9 .9; C 0 .9 .3; l 0 1.8 0 2.6"),
+        ("h.antprol", "Antennendose Durchgang", 0.3, "c 0 0 .9; C 0 0 .3; l 0 .9 0 1.9; l 0 -.9 0 -1.9"),
+        ("h.antst", "Stabantenne", -1.0, "l 0 0 0 4; l -.6 3.2 0 4 .6 3.2"),
+        ("h.tvant", "TV- / UKW-Antenne", -1.0, "l 0 0 0 3; l -2 3 2 3"),
+        ("h.antpoj", "Antennenverstärker", 1.5, "r -1.1 -1.6 1.1 1.6; t 0 0 1.8 V; l 0 1.6 0 2.4; l 0 -1.6 0 -2.4"),
+        ("h.antsk", "Antennenweiche / Filter", 1.5, "r -1.2 -1.2 1.2 1.2; t 0 0 1.6 Y; l -2 0 -1.2 0; l 1.2 0 2 0; l 0 -1.2 0 -2"),
+    ] {
+        l.add(k, n, "", h, k == "h.antkraj", p).trade = Tv;
+    }
+
     l.group("Portafon i sigurnost", Bell);
     l.add("h.parl", "Gegensprechstelle", "", 1.4, true, "r -1.1 0 1.1 4; c 0 1.1 .7; c 0 2.9 .7; l 1.1 3.1 1.8 3.1; a 1.8 2.7 .4 -90 90; l 1.8 2.3 1.1 2.3").r = 0.0;
     l.add("h.rucni", "Handfeuermelder", "", 1.4, true, "r -1.2 -1.2 1.2 1.2; c 0 0 .35").trade = Fire;
     l.add("h.autom", "Brandmelder automatisch", "", -1.0, false, "c 0 0 1.5; c 0 0 .6").trade = Fire;
+
+    l.add("h.zujalo", "Summer", "", 2.2, true, "l -1.7 0 -.4 0 -.4 .75; l .4 .75 .4 0 1.7 0; a 0 2 1.3 180 360; l -1.3 2 1.3 2").r = 0.0;
+    l.add("h.pozkup", "Rufelement Bad", "", 1.1, true, "c 0 0 1.3; c 0 0 .7; l -1.3 0 -.7 0; l .7 0 1.3 0");
+    l.add("h.razrj", "Abstelltaster Ruf", "", 1.1, true, "c 0 0 1.3; C 0 0 1");
+    l.add("h.trafo", "Netztransformator", "", 1.5, true, "r -1.4 0 1.4 2.8; t 0 1.4 1.3 TR").r = 0.0;
 
     l.group("Gromobran i uzemljenje", Earth);
     l.add("h.kip", "Potenzialausgleich, Kasten", "", 0.5, true, "r -1.4 0 1.4 2.8; P -1.1 1.55 1.1 1.55 0 .2; l -1.4 1.55 1.4 1.55; l 0 1.55 0 2.8").r = 0.0;
@@ -94,16 +128,28 @@ pub(crate) fn plan(l: &mut Lib) {
     l.add("h.grom", "Blitzableitung ohne Messstelle", "", 0.0, false, "c 0 0 .5; l .35 .35 4 4; l 2.9 3.6 3.6 2.9; P 5 5 3.5 4.2 4.2 3.5");
     l.add("h.mjer", "Messstelle Blitzschutz", "", 1.7, true, "r -1.4 -2.6 1.4 2.6; r -1.25 -2.45 1.25 2.45; c 0 1.15 .9; c 0 -1.15 .9");
 
+    l.add("h.motka", "Fangstange", "", -1.0, false, "C 0 0 .55; l -1.5 0 1.5 0; l 0 0 0 1.5");
+    l.add("h.nosac", "Leitungshalter Blitzschutz", "", -1.0, false, "C 0 0 .35");
+    l.add("h.cijev", "Rohrerder", "", -1.0, false, "c 0 0 .8; c 0 0 .45");
+    l.add("h.ploc", "Plattenerder", "", -1.0, false, "r -1.3 -1.3 1.3 1.3");
+    l.add("h.rast", "Trennstelle", "", 1.7, false, "l -2.6 0 -1 0; l 1 0 2.6 0; c -.5 0 .5; c .5 0 .5").r = 0.0;
+    l.add("h.oluk", "Fallrohr", "", -1.0, false, "c 0 0 .8");
+
     l.group("Uređaji", Power);
+    for (k, n, h, p) in [
+        ("h.sted", "Kochherd / Kochfeld", 0.5, "r -1.9 -1.9 1.9 1.9; C 0 .95 .42; C -1 -.95 .42; C 1 -.95 .42"),
+        ("h.hlad", "Kühlschrank", 0.5, "r -1.9 -1.9 1.9 1.9; l -1.9 .7 1.9 .7; C 0 1.3 .4"),
+        ("h.prub", "Waschmaschine", 1.1, "r -1.9 -1.9 1.9 1.9; c 0 0 1.45; C 0 0 .45"),
+        ("h.bojl", "Boiler", 1.6, "c 0 0 1.9; C 0 0 .5; l 1.9 0 2.9 0; l 2.4 -.5 2.4 .5"),
+        ("h.dizalo", "Aufzug", 1.1, "r -1.9 -1.9 1.9 1.9; l -1.9 -1.9 1.9 1.9; l -1.9 1.9 1.9 -1.9; l -2.4 -1.6 -2.4 1.6"),
+    ] {
+        l.add(k, n, "", h, true, p);
+    }
     for (k, n, t, h) in [
-        ("h.sted", "Kochherd / Kochfeld", "ŠT", 0.5),
         ("h.pecn", "Backofen", "PE", 0.5),
         ("h.napa", "Dunstabzug", "NA", 2.0),
-        ("h.hlad", "Kühlschrank", "HL", 0.5),
         ("h.ppos", "Geschirrspüler", "PP", 0.5),
-        ("h.prub", "Waschmaschine", "PR", 1.1),
         ("h.sus", "Tumbler", "SU", 1.1),
-        ("h.bojl", "Boiler", "BO", 1.6),
         ("h.klima", "Klimagerät", "KL", 2.2),
         ("h.punj", "Ladestation Elektroauto", "EV", 1.2),
         ("h.izmjen", "PV-Wechselrichter", "FN", 1.5),
@@ -111,6 +157,7 @@ pub(crate) fn plan(l: &mut Lib) {
         l.add(k, n, "", h, true, format!("r -2.4 -2.4 2.4 2.4; t 0 0 1.8 {t}"));
     }
     l.group("Grijanje", Heating);
+    l.add("h.grij", "Elektroheizung", "", 0.5, true, "r -2.4 0 2.4 1.6; l -1.8 0 -1.8 1.6; l -1.2 0 -1.2 1.6; l -.6 0 -.6 1.6; l 0 0 0 1.6; l .6 0 .6 1.6; l 1.2 0 1.2 1.6; l 1.8 0 1.8 1.6").r = 0.0;
     for (k, n, t, h) in [
         ("h.dt", "Wärmepumpe", "DT", 0.5),
         ("h.kotao", "Heizkessel", "KO", 0.5),
@@ -137,8 +184,8 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("cee32", "h.cee32"),
     ("sch0", "h.prek"),
     ("sch0l", "h.prek"),
-    ("sch0-2", "h.prek"),
-    ("sch0-3", "h.prek"),
+    ("sch0-2", "h.prek2"),
+    ("sch0-3", "h.prek3"),
     ("sch3l", "h.izmj"),
     ("t13usb", "h.suko"),
     ("t13decke", "h.suko"),
@@ -256,6 +303,40 @@ const NAMES: &[(&str, &str)] = &[
     ("h.kotao", "kotao"),
     ("h.reg", "regulator grijanja"),
     ("h.podno", "razdjelnik podnog grijanja"),
+    // weitere Zeichen nach „Elektrotehnički simboli“, Tehnička enciklopedija (LZMK)
+    ("h.ut0", "utičnica bez zaštitnog kontakta"),
+    ("h.prek2", "dvopolni prekidač"),
+    ("h.prek3", "tropolni prekidač"),
+    ("h.grup", "grupni prekidač"),
+    ("h.fluo", "fluo svjetiljka, opći simbol"),
+    ("h.glraz", "glavni razdjelnik"),
+    ("h.katraz", "katni razdjelnik p/ž"),
+    ("h.oklraz", "oklopljeni razdjelnik"),
+    ("h.kpo", "kućni priključni ormarić"),
+    ("h.osig", "osigurač"),
+    ("h.osig3", "osigurač trofazni"),
+    ("h.stubaut", "stubišni automat"),
+    ("h.uvod", "kabelska uvodnica"),
+    ("h.telap", "telefonski aparat"),
+    ("h.telc", "telefonska centrala"),
+    ("h.antkraj", "antenska utičnica krajnja"),
+    ("h.antprol", "antenska utičnica prolazna"),
+    ("h.antst", "štap-antena"),
+    ("h.tvant", "TV / UKV antena"),
+    ("h.antpoj", "antensko pojačalo"),
+    ("h.antsk", "antenska skretnica / filtar"),
+    ("h.zujalo", "zujalo"),
+    ("h.pozkup", "pozivni element kupaonica"),
+    ("h.razrj", "razrješni element"),
+    ("h.trafo", "mrežni transformator"),
+    ("h.motka", "gromobranska motka"),
+    ("h.nosac", "držač voda gromobrana"),
+    ("h.cijev", "cijevni uzemljivač"),
+    ("h.ploc", "pločasti uzemljivač"),
+    ("h.rast", "rastavna spojnica"),
+    ("h.oluk", "vertikalna olučna cijev"),
+    ("h.dizalo", "dizalo"),
+    ("h.grij", "električna grijalica"),
     // gemeinsame Symbole
     ("dimmer", "regulator svjetla"),
     ("schluessel", "prekidač s ključem"),

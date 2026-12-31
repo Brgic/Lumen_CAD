@@ -16,6 +16,7 @@
 - Bauherrenansicht: ohne Leitungen, mit Namen statt Kürzeln
 
 **Schweiz oder Kroatien**
+- Über 160 Symbole mit kroatischen Namen, nach einem kroatischen Projekt und den Tafeln „Elektrotehnički simboli“ der Tehnička enciklopedija (LZMK), selbst gezeichnet
 - Umschalten unten rechts: Symbole, Farben, Kabel, Legende, Plankopf und Materialliste wechseln mit, gesetzte Symbole werden getauscht
 - Farben je Gewerk frei wählbar oder alles schwarz
 
