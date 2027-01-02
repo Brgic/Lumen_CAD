@@ -50,10 +50,35 @@ jobs:
             bilder
             beispiel
 
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Systembibliotheken installieren
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libx11-dev pkg-config
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc -V
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-wayland
+      - name: Rechenkern prüfen
+        run: cargo test --release --locked -p lumen-cad-core
+      - name: Bauen
+        run: |
+          cargo build --release --locked -p lumen-cad
+          mkdir -p beispiel && cargo run --release --locked -p lumen-cad-core --example beispiel beispiel
+          ls -la target/release/LumenCAD beispiel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumenCAD-Linux
+          path: |
+            target/release/LumenCAD
+            LIZENZEN.txt
+
   # Nur bei einem Versions-Tag wie v0.6.0, und erst wenn alle Prüfungen bestanden sind
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: bauen
+    needs: [bauen, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -63,6 +88,10 @@ jobs:
         with:
           name: LumenCAD
           path: fertig
+      - uses: actions/download-artifact@v4
+        with:
+          name: LumenCAD-Linux
+          path: fertig-linux
       - name: Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,12 +101,16 @@ jobs:
           mkdir paket
           cp "$(find fertig -name LumenCAD.exe)" LIZENZEN.txt LICENSE paket/
           (cd paket && zip -9 "../LumenCAD-$TAG-Windows.zip" *)
-          sha256sum "LumenCAD-$TAG-Windows.zip" | tee SHA256.txt
+          mkdir paket-linux
+          cp "$(find fertig-linux -name LumenCAD)" LIZENZEN.txt LICENSE paket-linux/
+          chmod +x paket-linux/LumenCAD
+          (cd paket-linux && zip -9 "../LumenCAD-$TAG-Linux-x86_64.zip" *)
+          sha256sum "LumenCAD-$TAG-Windows.zip" "LumenCAD-$TAG-Linux-x86_64.zip" | tee SHA256.txt
           notes="docs/versionen/$TAG.md"
           # Auf der Webseite angelegt: nur Dateien und Text ergänzen
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "LumenCAD-$TAG-Windows.zip" SHA256.txt --clobber
+            gh release upload "$TAG" "LumenCAD-$TAG-Windows.zip" "LumenCAD-$TAG-Linux-x86_64.zip" SHA256.txt --clobber
             gh release edit "$TAG" --title "Lumen CAD ${TAG#v}" --notes-file "$notes"
           else
-            gh release create "$TAG" "LumenCAD-$TAG-Windows.zip" SHA256.txt --verify-tag --title "Lumen CAD ${TAG#v}" --notes-file "$notes"
+            gh release create "$TAG" "LumenCAD-$TAG-Windows.zip" "LumenCAD-$TAG-Linux-x86_64.zip" SHA256.txt --verify-tag --title "Lumen CAD ${TAG#v}" --notes-file "$notes"
           fi
